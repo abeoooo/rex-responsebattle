@@ -1,0 +1,35 @@
+# このファイルは何をするか：
+# GitHub に push したときや PR を出したときに、自動で「lint」と「build」を実行する（CI）。
+# ✅ が付けばOK、❌ が付いたら PR の「Details」からエラーを見て直す（わからなければ経験者へ）。
+# デプロイ（CD）は Vercel が自動でやるので、ここではやらない。
+
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      USE_MOCK: "true" # APIキーなしでビルドできるようにする
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: パッケージのインストール
+        run: npm ci
+
+      - name: コードチェック（lint）
+        run: npm run lint
+
+      - name: ビルド
+        run: npm run build
