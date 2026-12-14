@@ -1,0 +1,8 @@
+/* このファイルは何をするか：全画面共通のスタイル（Tailwind の読み込みと背景色・文字色）。 */
+@import "tailwindcss";
+
+body {
+  background: #fafafa;
+  color: #18181b;
+  font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+}

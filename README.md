@@ -1,1 +1,147 @@
-# rex-responsebattle
+# AI分身レスバ 🥊
+
+QRコードからスマホで開いて、MBTI風の診断で「AI分身」を作り、2体の分身同士がレスバ（口論）するWebアプリです。
+審判AIが発言を採点してHPを削り、勝敗が決まります。
+MVPでは **1台のスマホで2人が順番に診断** します。
+
+- Next.js（App Router）+ TypeScript + Tailwind CSS
+- LLM：Claude（Anthropic API）
+- デプロイ：Vercel
+
+---
+
+## 1. はじめての環境構築
+
+### ① Node.js を入れる
+1. https://nodejs.org/ を開き、**LTS（推奨版）** をダウンロードしてインストール
+2. ターミナル（Windows は「PowerShell」、Mac は「ターミナル」）を開いて確認：
+   ```bash
+   node -v   # v20 以上ならOK
+   npm -v
+   ```
+
+### ② Git を入れる（まだの人だけ）
+- Windows：https://git-scm.com/ からインストール
+- Mac：ターミナルで `git --version` を打つと、入っていなければインストール案内が出ます
+
+### ③ リポジトリを clone する
+```bash
+git clone <このリポジトリのURL>
+cd rex-responsebattle
+```
+
+### ④ パッケージをインストール
+```bash
+npm install
+```
+
+### ⑤ .env.local を作る
+`.env.example` をコピーして `.env.local` という名前にします。
+```bash
+# Mac / Git Bash
+cp .env.example .env.local
+# Windows PowerShell
+Copy-Item .env.example .env.local
+```
+- **UIを作るだけなら `USE_MOCK=true` のままでOK**（APIキーは不要。ダミーのレスバが返ってきます）
+- 本物のAIを使うときは `USE_MOCK=false` にして、`ANTHROPIC_API_KEY` にAPIキーを書きます（キーは経験者からもらう）
+- ⚠️ `.env.local` は **絶対に Git に上げない**（`.gitignore` 済みです）
+
+### ⑥ 開発サーバーを起動
+```bash
+npm run dev
+```
+ブラウザで http://localhost:3000 を開きます。
+スマホ表示の確認は、Chrome で `F12` → 左上のスマホアイコン（デバイスツールバー）をクリック。
+
+> `.env.local` を書き換えたら、`Ctrl + C` で一度止めて `npm run dev` し直してください。
+
+---
+
+## 2. 画面の流れ
+
+```
+/ トップ → /diagnosis 診断（P1 → P2） → /result 分身紹介 → /battle バトル → /winner 勝敗
+```
+
+## 3. ファイル構成と担当
+
+| ファイル | 中身 | 担当 |
+|---|---|---|
+| `app/page.tsx` | トップ画面 | 初心者A |
+| `app/diagnosis/page.tsx` | 診断画面 | **初心者A** |
+| `app/result/page.tsx` | 分身の紹介画面 | 初心者A |
+| `data/questions.ts` | 質問と「回答→ステータス」変換 | 初心者A（質問の中身）＋経験者 |
+| `app/battle/page.tsx` | バトル画面 | **初心者B** |
+| `app/winner/page.tsx` | 勝敗画面 | 初心者B |
+| `components/` | HPバー・吹き出し・ボタンなどの部品 | 初心者B（見た目の調整） |
+| `app/api/battle/route.ts` | API（LLM呼び出し・リトライ・ダメージ計算） | **経験者1** |
+| `lib/battle.ts` | ダメージ計算・勝敗判定（バランス調整） | 経験者1 |
+| `lib/prompt.ts` | LLMへの指示文・お題 | **経験者2** |
+| `lib/mock.ts` | APIキーなしで使うダミーデータ | 経験者2 |
+| `types/index.ts` | 型定義（Avatar / Turn / Battle） | 経験者（変えるときは全員に共有） |
+| `context/GameContext.tsx` | 画面をまたいでデータを保持する仕組み | 経験者 |
+
+### 初心者さんへ：まずはここだけ見ればOK
+- 担当の `page.tsx` の **見た目（Tailwind の className）** を自由に変えてください
+- データは `useGame()` で取れます：
+  ```tsx
+  const { avatars, battle } = useGame();
+  avatars[0].name          // プレイヤー1の分身の名前
+  avatars[0].stats.logic   // 論理力（1〜10）
+  battle.turns[0].text     // 最初の発言
+  ```
+- 型（データの形）は `types/index.ts` に日本語コメント付きで書いてあります
+- 困ったらすぐ経験者に聞く！ 30分ハマったら聞くルールにしましょう
+
+---
+
+## 4. Git の基本（作業の流れ）
+
+👉 **くわしい手順は [GIT_GUIDE.md](GIT_GUIDE.md) を見てください**（初心者向けに1から説明しています）
+
+**main と develop に直接 push しない** のがルールです。作業は develop から自分のブランチを作って行います。
+
+```bash
+git checkout develop               # ① develop に切り替える
+git pull origin develop            # ② 最新を取り込む
+git checkout -b feature/battle-ui  # ③ 自分のブランチを作る
+# ④ コードを修正する
+git add .                          # ⑤ ステージング
+git commit -m "変更の内容を記述"     # ⑥ コミット
+git push origin feature/battle-ui  # ⑦ プッシュ
+```
+
+⑧ GitHub でプルリクエストを作る（**base は `develop`** にする）
+
+---
+
+## 5. API について（経験者向け）
+
+`POST /api/battle`
+```jsonc
+// リクエスト
+{ "avatars": [Avatar, Avatar] }
+// レスポンス
+Battle  // { avatars, turns: Turn[], winner: 0 | 1 | "draw" }
+```
+
+- LLM を **1回だけ** 呼び、3往復（6発言）＋審判の採点をまとめてJSONで生成
+- JSONが壊れていたら **1回だけリトライ**
+- ダメージは `lib/battle.ts` で計算：`審判の点数合計 × 攻撃側の倍率 ÷ 防御側のメンタル係数`
+- `USE_MOCK=true` なら LLM を呼ばず `lib/mock.ts` を返す
+- モデルは `claude-opus-5-5`、待ち時間を短くするため `effort: "low"`。安全フィルタで断られたときは server-side fallback で別モデルに自動切り替え
+
+## 6. デプロイ（Vercel）
+
+1. https://vercel.com に GitHub でログイン → **Add New → Project** でこのリポジトリを選ぶ
+2. **Environment Variables** に `ANTHROPIC_API_KEY` と `USE_MOCK`（本番は `false`）を設定
+3. **Deploy** を押す。出てきたURLをQRコードにすればスマホから開けます
+
+## 7. よく使うコマンド
+
+| コマンド | 内容 |
+|---|---|
+| `npm run dev` | 開発サーバー起動 |
+| `npm run build` | 本番ビルド（PRを出す前に通るか確認） |
+| `npm run lint` | コードのチェック |
