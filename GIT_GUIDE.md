@@ -76,7 +76,7 @@ git push origin 新しいブランチ名
 ### ⑨ プルリクエスト（PR）を作る
 1. GitHub のリポジトリのページを開く
 2. 黄色い帯の **「Compare & pull request」** を押す
-3. **base を `develop` にする**（最初は `main` になっているので必ず変える！）
+3. **base が `develop` になっていることを確認する**（`main` になっていたら `develop` に変える）
    ```
    base: develop  ←  compare: 新しいブランチ名
    ```
