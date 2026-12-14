@@ -13,28 +13,7 @@ feature/○○ … 自分の作業用ブランチ（1人1本）
 - **main と develop に直接 push しない**
 - 作業は必ず自分のブランチで行い、プルリクエスト（PR）で develop にまとめる
 
----
 
-## 最初の1回だけやること
-
-```bash
-# ① リポジトリを自分のPCにコピーする
-git clone https://github.com/abeoooo/rex-responsebattle.git
-
-# ② フォルダに移動する
-cd rex-responsebattle
-
-# ③ 自分の名前とメールを登録する（GitHub に登録したもの）
-git config --global user.name "GitHubのユーザー名"
-git config --global user.email "GitHubに登録したメールアドレス"
-
-# ④ 必要なパッケージを入れる
-npm install
-```
-
-続けて README の「⑤ .env.local を作る」に進んでください。
-
----
 
 ## 毎回の開発手順
 
@@ -97,7 +76,7 @@ git push origin 新しいブランチ名
 ### ⑨ プルリクエスト（PR）を作る
 1. GitHub のリポジトリのページを開く
 2. 黄色い帯の **「Compare & pull request」** を押す
-3. **base を `develop` にする**（最初は `main` になっているので必ず変える！）
+3. **base が `develop` になっていることを確認する**（`main` になっていたら `develop` に変える）
    ```
    base: develop  ←  compare: 新しいブランチ名
    ```
@@ -105,7 +84,8 @@ git push origin 新しいブランチ名
 5. 数分待つと、PR の下のほうに自動チェック（CI）の結果が出る
    - ✅ 緑のチェック → OK
    - ❌ 赤のバツ → 「Details」を押してエラーを見る。わからなければ経験者を呼ぶ
-6. チームに「PR出しました！」と声をかける → 経験者が確認してマージします
+6. 「Enable auto-merge」→「Confirm」を押す。CI が ✅ になったら自動でマージされます
+   （auto-merge を使わない場合は、✅ を確認してから「Merge pull request」を押す）
 
 ### ⑩ 次の作業へ
 マージされたら ① に戻ります（develop を pull して、新しいブランチを作る）。
