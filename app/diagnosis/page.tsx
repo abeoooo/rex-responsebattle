@@ -2,19 +2,20 @@
 // 診断画面（/diagnosis）。プレイヤー1 → プレイヤー2 の順に、名前入力と質問への回答をしてもらう。
 // 2人とも終わったら分身を作って保存し、紹介画面（/result）へ進む。
 //
-// 流れ: [P1 名前] → [P1 質問1〜5] → [交代画面] → [P2 名前] → [P2 質問1〜5] → /result
+// 流れ: [P1 名前] → [P1 質問] → [P1 完了・交代] → [P2 名前] → [P2 質問] → [P2 完了] → /result
 
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import Button from "@/components/Button";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import { answersToAvatar, questions } from "@/data/questions";
 import type { Avatar, PlayerIndex } from "@/types";
 
-type Step = "name" | "question" | "handover";
+type Step = "name" | "question" | "complete";
+
+const CHOICE_MARKS = ["A", "B", "C", "D"];
 
 export default function DiagnosisPage() {
   const router = useRouter();
@@ -25,6 +26,7 @@ export default function DiagnosisPage() {
   const [name, setName] = useState("");
   const [answers, setAnswers] = useState<number[]>([]); // 今のプレイヤーの回答
   const [firstAvatar, setFirstAvatar] = useState<Avatar | null>(null); // P1の分身
+  const [secondAvatar, setSecondAvatar] = useState<Avatar | null>(null); // P2の分身
 
   const questionIndex = answers.length;
 
@@ -34,15 +36,11 @@ export default function DiagnosisPage() {
       setAnswers(next);
       return;
     }
-    // このプレイヤーの回答が全部終わった
+    // このプレイヤーの回答が全部終わった → 完了画面へ
     const avatar = answersToAvatar(name, next);
-    if (player === 0) {
-      setFirstAvatar(avatar);
-      setStep("handover");
-    } else {
-      setAvatars([firstAvatar!, avatar]);
-      router.push("/result");
-    }
+    if (player === 0) setFirstAvatar(avatar);
+    else setSecondAvatar(avatar);
+    setStep("complete");
   };
 
   const startPlayer2 = () => {
@@ -52,53 +50,146 @@ export default function DiagnosisPage() {
     setStep("name");
   };
 
-  // ===== 交代画面 =====
-  if (step === "handover") {
+  const showResult = () => {
+    setAvatars([firstAvatar!, secondAvatar!]);
+    router.push("/result");
+  };
+
+  // 左上の「←」：1つ前に戻る
+  const goBack = () => {
+    if (step === "question" && answers.length > 0) setAnswers(answers.slice(0, -1)); // 前の質問へ
+    else if (step === "question") setStep("name"); // 名前入力へ
+    else router.push("/"); // トップへ
+  };
+
+  // ===== 完了画面（P1 のあとは交代、P2 のあとは結果へ）=====
+  if (step === "complete") {
+    const isPlayer1 = player === 0;
     return (
-      <Screen>
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-          <p className="text-5xl">📱➡️</p>
-          <p className="text-xl font-bold">プレイヤー2にスマホを渡してください</p>
+      <Layout>
+        <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
+          <span className="flex size-14 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900 text-xl text-sky-400">
+            ✦
+          </span>
+          <p className="text-sm font-bold tracking-widest text-zinc-400">プレイヤー{player + 1} 診断完了</p>
+          <h1 className="text-4xl leading-tight font-black">
+            {isPlayer1 ? (
+              <>
+                次は
+                <br />
+                プレイヤー2の番
+              </>
+            ) : (
+              <>
+                2人の分身が
+                <br />
+                誕生しました…
+              </>
+            )}
+          </h1>
+          <p className="leading-relaxed text-zinc-500">
+            {isPlayer1
+              ? "プレイヤー2にスマホを渡してください。"
+              : `${questions.length}つの回答から、2人の戦い方を分析しました。`}
+          </p>
+          <WhiteButton onClick={isPlayer1 ? startPlayer2 : showResult}>
+            {isPlayer1 ? "プレイヤー2の診断へ" : "結果を見る"}
+          </WhiteButton>
         </div>
-        <Button onClick={startPlayer2}>プレイヤー2の診断へ</Button>
-      </Screen>
+      </Layout>
     );
   }
 
   // ===== 名前入力 =====
   if (step === "name") {
     return (
-      <Screen>
-        <h1 className="text-xl font-bold">プレイヤー{player + 1}の名前</h1>
+      // プレイヤー2の名前入力では「←」を出さない（戻るとプレイヤー1の結果が消えるため）
+      <Layout onBack={player === 0 ? goBack : undefined}>
+        <p className="text-sm font-bold text-sky-400">プレイヤー{player + 1}</p>
+        <h1 className="-mt-3 text-2xl font-bold">あなたの名前は？</h1>
         <input
-          className="rounded-xl border border-zinc-300 bg-white px-4 py-3 text-base"
-          placeholder="ニックネーム"
+          className="rounded-full border border-zinc-700 bg-zinc-900 px-5 py-4 text-base text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+          placeholder="ニックネーム（12文字まで）"
           value={name}
           maxLength={12}
           onChange={(e) => setName(e.target.value)}
         />
-        <Button disabled={!name.trim()} onClick={() => setStep("question")}>
+        <WhiteButton disabled={!name.trim()} onClick={() => setStep("question")}>
           診断スタート
-        </Button>
-      </Screen>
+        </WhiteButton>
+      </Layout>
     );
   }
 
   // ===== 質問 =====
   const q = questions[questionIndex];
   return (
-    <Screen>
-      <p className="text-sm text-zinc-500">
-        プレイヤー{player + 1}（{name}）・ Q{questionIndex + 1} / {questions.length}
+    <Layout onBack={goBack}>
+      <p className="-mb-3 text-sm font-bold text-sky-400">
+        プレイヤー{player + 1}（{name}）
       </p>
-      <h1 className="text-xl font-bold">{q.text}</h1>
+      <div className="space-y-2">
+        <h1 className="text-2xl leading-snug font-bold">{q.text}</h1>
+        <p className="text-sm text-zinc-500">考えすぎず、直感で選んでください。</p>
+      </div>
       <div className="flex flex-col gap-3">
         {q.choices.map((c, i) => (
-          <Button key={i} variant="secondary" onClick={() => answer(i)}>
+          <button
+            key={i}
+            onClick={() => answer(i)}
+            className="flex items-center gap-3 rounded-full border border-sky-500/60 px-4 py-3 text-left font-bold text-sky-400 active:bg-sky-500/20"
+          >
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-sky-500/60 text-xs">
+              {CHOICE_MARKS[i]}
+            </span>
             {c.label}
-          </Button>
+          </button>
         ))}
       </div>
-    </Screen>
+      {/* 進み具合 */}
+      <div className="space-y-2">
+        <div className="flex justify-between text-sm text-zinc-500">
+          <span>
+            {questionIndex + 1} / {questions.length} 問
+          </span>
+          <span>回答すると次へ進みます</span>
+        </div>
+        <div className="h-1 rounded-full bg-zinc-800">
+          <div
+            className="h-full rounded-full bg-sky-500 transition-all"
+            style={{ width: `${((questionIndex + 1) / questions.length) * 100}%` }}
+          />
+        </div>
+      </div>
+    </Layout>
+  );
+}
+
+// 黒背景＋上のバー（← ボタンとタイトル）。onBack を渡したときだけ「←」が出る
+function Layout({ children, onBack }: { children: ReactNode; onBack?: () => void }) {
+  return (
+    <div className="min-h-dvh bg-black text-white">
+      <Screen>
+        <header className="-mx-5 -mt-8 flex h-14 items-center gap-3 border-b border-zinc-800 px-5">
+          {onBack && (
+            <button onClick={onBack} aria-label="戻る" className="-ml-2 px-2 text-2xl">
+              ←
+            </button>
+          )}
+          <span className="font-bold">AI分身診断</span>
+        </header>
+        {children}
+      </Screen>
+    </div>
+  );
+}
+
+// 白くて丸いボタン（デザインの「診断を始める」「結果を見る」と同じ形）
+function WhiteButton(props: { children: ReactNode; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      {...props}
+      className="w-full rounded-full bg-white py-4 font-bold text-black active:bg-zinc-300 disabled:opacity-30"
+    />
   );
 }
