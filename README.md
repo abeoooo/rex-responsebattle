@@ -134,6 +134,8 @@ Battle  // { avatars, turns: Turn[], winner: 0 | 1 | "draw" }
 
 ## 6. デプロイ（Vercel）
 
+👉 **くわしい手順は [docs/vercel-setup.md](docs/vercel-setup.md) を見てください**（お試しURLの設定や、困ったときの対処もあります）
+
 1. https://vercel.com に GitHub でログイン → **Add New → Project** でこのリポジトリを選ぶ
 2. **Environment Variables** に `ANTHROPIC_API_KEY` と `USE_MOCK`（本番は `false`）を設定
 3. **Deploy** を押す。出てきたURLをQRコードにすればスマホから開けます
