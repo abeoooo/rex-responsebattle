@@ -125,11 +125,25 @@ export default function DiagnosisPage() {
 
   // ===== 質問 =====
   const q = questions[questionIndex];
+  // 進み具合（%）。答えた数で計算するので、最初は 0 で、答えるごとに伸びる。
+  // プレイヤー2になると answers が空に戻るので、バーも 0 に戻る
+  const progress = (questionIndex / questions.length) * 100;
   return (
     <Layout onBack={goBack}>
-      <p className="-mb-3 text-sm font-bold text-sky-400">
-        プレイヤー{player + 1}（{name}）
-      </p>
+      {/* 進み具合（質問の上） */}
+      <div className="space-y-2">
+        <div className="flex justify-between text-sm">
+          <span className="font-bold text-sky-400">
+            プレイヤー{player + 1}（{name}）
+          </span>
+          <span className="text-zinc-500">
+            {questionIndex + 1} / {questions.length} 問
+          </span>
+        </div>
+        <div className="h-2 w-full rounded-full bg-zinc-800">
+          <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${progress}%` }} />
+        </div>
+      </div>
       <div className="space-y-2">
         <h1 className="text-2xl leading-snug font-bold">{q.text}</h1>
         <p className="text-sm text-zinc-500">考えすぎず、直感で選んでください。</p>
@@ -148,21 +162,7 @@ export default function DiagnosisPage() {
           </button>
         ))}
       </div>
-      {/* 進み具合 */}
-      <div className="space-y-2">
-        <div className="flex justify-between text-sm text-zinc-500">
-          <span>
-            {questionIndex + 1} / {questions.length} 問
-          </span>
-          <span>回答すると次へ進みます</span>
-        </div>
-        <div className="h-1 rounded-full bg-zinc-800">
-          <div
-            className="h-full rounded-full bg-sky-500 transition-all"
-            style={{ width: `${((questionIndex + 1) / questions.length) * 100}%` }}
-          />
-        </div>
-      </div>
+      <p className="text-center text-sm text-zinc-500">回答すると次へ進みます</p>
     </Layout>
   );
 }
