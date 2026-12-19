@@ -22,7 +22,8 @@
 //   一覧から外れたスレッドは「過去ログ・全スレ一覧」で、50個ずつページをめくって読める（2.5ちゃんねるの過去ログ倉庫と同じ考え方）。
 //   だから、同じ時刻に開いた人には、同じレスが同じ数だけ見える。
 // ※ ここへは、レスバ画面（/battle）の下のナビゲーション「掲示板」と、待機画面（/host）の「掲示板を見る」から来る。
-//   レスバ画面から来たとき（URL に ?from=timeline）は、いちばん上に「← タイムラインに戻る」の帯を出す（押すとレスバ画面の元の場所に戻る）。
+//   レスバ画面から来たとき（URL に ?from=timeline）か、このタブにレスバの分身が残っているとき（URL を開き直した・別の道から来た）は、
+//   いちばん上に「← タイムラインに戻る」の帯を出す（押すとレスバ画面に戻る）。帯はスクロールしても上に残る。
 // ※ 本物の掲示板っぽくするため、広告（data/ads.ts）を出す。YouTube の動画と、会社のサイトへのリンクを交互に出す。
 //   一覧の上に1つ、スレッドのタイトルの下に1つ、レス AD_EVERY 件ごとに1つ、画面の下に固定で1つ（× で閉じられる）。
 //   PC のように画面が広いとき（lg 以上）は、横いっぱいを使う3列にする（左：会社の広告欄、真ん中：掲示板、右：動画の広告欄）。
@@ -33,6 +34,7 @@
 
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
+import { useGame } from "@/context/GameContext";
 import Screen from "@/components/Screen";
 import ThreadPost from "@/components/ThreadPost";
 import { AdCard, LinkAdCard } from "@/components/LinkAd";
@@ -116,9 +118,12 @@ export default function ThreadPage() {
   const board = MOCK_BOARD;
   const router = useRouter();
   const fromTimeline = useSyncExternalStore(noSubscribe, cameFromTimeline, () => false); // サーバーで作るときは出さない
-  /** レスバ画面に戻る。ふつうは「戻る」と同じ動き。履歴が無いとき（この画面から開き直したときなど）は移動する */
+  // レスバの分身がこのタブに残っていれば、?from=timeline が無くてもレスバ画面へ戻れるようにする
+  const { avatars } = useGame();
+  const canGoTimeline = fromTimeline || !!avatars;
+  /** レスバ画面に戻る。タイムラインから来たときは「戻る」と同じ動き（元の場所に戻る）。それ以外はレスバ画面へ移動する */
   const backToTimeline = () => {
-    if (window.history.length > 1) router.back();
+    if (fromTimeline && window.history.length > 1) router.back();
     else router.push("/battle");
   };
   const [shared, setShared] = useState<SharedThread[] | null>(null); // サーバーから受け取ったスレッド（読み込む前は null）
@@ -248,9 +253,9 @@ export default function ThreadPage() {
     // 昔ながらの文字だけの掲示板のように、薄いグレーの背景に黒い文字で出す
     // （下に固定した広告があるあいだは、最後の行が広告に隠れないよう、下にすき間を空ける）
     <div className={`min-h-dvh bg-[#efefef] text-black ${bannerClosed ? "" : "pb-28"}`}>
-      {/* レスバ画面（タイムライン）から来たときだけ、いちばん上に戻るための帯を出す */}
-      {fromTimeline && (
-        <button onClick={backToTimeline} className="block w-full bg-black text-white active:bg-zinc-800">
+      {/* レスバ画面（タイムライン）へ戻れるときだけ、いちばん上に戻るための帯を出す（スクロールしても上に残る） */}
+      {canGoTimeline && (
+        <button onClick={backToTimeline} className="sticky top-0 z-30 block w-full bg-black text-white active:bg-zinc-800">
           <span className={`mx-auto flex items-center gap-2 px-5 py-2 text-sm font-bold ${WIDE}`}>
             <span aria-hidden>←</span>
             タイムラインに戻る
