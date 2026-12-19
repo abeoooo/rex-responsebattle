@@ -1,8 +1,8 @@
 // このファイルは何をするか：
 // Discord のプロフィールから、「その人の性格を推測する材料」を取り出す（計算だけ。通信やデータベースには触らない）。
 //   - Discord のユーザー情報（始めた時期・Nitro・バッジ・アイコンの種類 など）
-//   - 連携しているサービス（GitHub・Steam・X など）
-//   - GitHub を連携している人は、GitHub の公開プロフィール（自己紹介・よく使う言語 など）
+//   ※ 今のログインが頼む許可は identify だけなので、連携サービス（services）と GitHub（github）は入ってこない（いつも空）。
+//     前に保存した材料には入っていることがあるので、読み書きのしくみ（toServiceHints・toGithubHint など）は残してある
 // 集めた材料は、AI への指示文に混ぜて使う想定（hintsToText で文章にできる）。
 //
 // 取らないと決めているもの：
@@ -232,7 +232,7 @@ export function toGithubHint(user: unknown, repos: unknown): GithubHint | null {
  * Discord から届いたユーザー情報と連携サービスの一覧から、推測の材料を作る。
  * ユーザー情報の形がおかしければ null（外から届くデータなので、そのまま信じない）。
  */
-export function buildProfileHints(user: unknown, connections: unknown, github: GithubHint | null = null): ProfileHints | null {
+export function buildProfileHints(user: unknown, connections: unknown = [], github: GithubHint | null = null): ProfileHints | null {
   const data = asObject(user);
   if (!data || typeof data.id !== "string") return null;
   const username = cleanText(data.username, 40);
