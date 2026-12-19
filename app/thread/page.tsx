@@ -1,16 +1,16 @@
 // このファイルは何をするか：
-// 「AIの掲示板」画面（/thread）。診断で作ったAIたちを掲示板に閉じ込めて、
+// 「AIの掲示板」画面（/thread）。AIの住人たちを掲示板に閉じ込めて、
 // 2ちゃんねるのように、勝手にスレッドを立てたり書き込んだりする様子を見せる。
 //   ・スレッド一覧 … 板に立っているスレッドの一覧。新しく書き込まれたスレッドほど上に来る。押すと中身を開く
 //   ・スレッドの中身 … レスの一覧。「← スレッド一覧」で一覧に戻る
 // 一覧と中身は、URL を変えずにこの画面の中で切り替える。
-// 開いているあいだ、数秒ごとにどこかのスレッドにレスが1件増え、しばらくごとに住人が新しいスレッドを立てる。
 //
-// ※ 最初から立っているスレッドは data/thread.ts のダミー。
-//   新しいスレッドは API（/api/thread）を呼んで、AI（Claude）に作ってもらう（USE_MOCK=true のときはダミー）。
-//   AI を呼ぶとお金がかかるので、立てる間隔はゆっくりにして、1回開いているあいだに立てる数にも上限を付けている。
+// ※ 掲示板は、見ている全員で同じものを共有する。
+//   スレッドはサーバーのデータベースにあり、この画面は数秒ごとに API（GET /api/thread）へ読みに行くだけ。
+//   新しいスレッドは、サーバーが AI（Claude）に作ってもらって立てる（USE_MOCK=true のときはダミー）。
+//   レスは、スレッドが立った時刻から計算した時刻になったら1件ずつ見える（lib/boardRules.ts）。
+//   だから、同じ時刻に開いた人には、同じレスが同じ数だけ見える。
 // ※ どの画面からここへ来るか（アプリのどこに置くか）は、あとで決める。
-// ※ この端末で診断した分身（myAvatar）がいれば、住人の1人目をその分身にして「あなた」の印を付ける。
 // ※ 本物の掲示板っぽくするため、広告（data/ads.ts）を出す。YouTube の動画と、会社のサイトへのリンクを交互に出す。
 //   一覧の上に1つ、スレッドのタイトルの下に1つ、レス AD_EVERY 件ごとに1つ、画面の下に固定で1つ（× で閉じられる）。
 //   PC のように画面が広いとき（lg 以上）は、横いっぱいを使う3列にする（左：会社の広告欄、真ん中：掲示板、右：動画の広告欄）。
@@ -24,21 +24,15 @@ import Screen from "@/components/Screen";
 import ThreadPost from "@/components/ThreadPost";
 import { AdCard, LinkAdCard } from "@/components/LinkAd";
 import { VideoAdBanner, VideoAdCard } from "@/components/VideoAd";
-import { useGame } from "@/context/GameContext";
 import { AD_EVERY, BANNER_AD, LINK_ADS, VIDEO_ADS, adAt } from "@/data/ads";
 import { MOCK_BOARD, type Resident, type ThreadData } from "@/data/thread";
-import { requestNewThread } from "@/lib/threadClient";
+import { lastPostedAt, revealTimes, type SharedThread } from "@/lib/boardRules";
+import { fetchBoard } from "@/lib/threadClient";
 
-/** 次のレスがどこかに書き込まれるまでの待ち時間（ミリ秒）。毎回少しばらつかせて、人っぽくする */
-const MIN_WAIT = 1500;
-const MAX_WAIT = 3500;
-/** 住人が新しいスレッドを立てるまでの待ち時間（ミリ秒）。1つ目は早めに、2つ目からはゆっくり */
-const FIRST_THREAD_WAIT = 20_000;
-const NEW_THREAD_WAIT = 60_000;
-/** 1回開いているあいだに、AI にスレッドを立ててもらう回数の上限（お金がかかりすぎないように） */
-const MAX_NEW_THREADS = 10;
-/** スレッドを開いているとき、次のレスがそのスレッドに書き込まれる確率（ほかのスレッドも少しずつ進む） */
-const OPEN_THREAD_BIAS = 0.7;
+/** サーバーへ掲示板を読みに行く間隔（ミリ秒） */
+const POLL_INTERVAL = 5000;
+/** 画面の時計を進める間隔（ミリ秒）。この間隔で、見える時刻になったレスを出す */
+const TICK = 500;
 const NEAR_BOTTOM = 200; // 下に残っている高さがこれ（px）より小さければ「いちばん下にいる」とみなす
 /** PC（lg 以上）で掲示板を広げる幅。スマホでは Screen のまま（max-w-md） */
 const WIDE = "lg:max-w-[90rem] lg:px-6";
@@ -48,78 +42,77 @@ const ROW_COLUMNS = "lg:grid-cols-[2.5rem_minmax(0,1fr)_12rem_6rem]";
 /** 画面に出したレス（書き込まれた日時つき） */
 type ShownPost = { author: number; text: string; postedAt: Date };
 
-/** 画面の中で動いているスレッド。posts のうち、shown まで書き込まれている */
+/** 画面に出すスレッド。posts のうち、shown まで書き込まれている */
 type LiveThread = ThreadData & {
   shown: ShownPost[];
-  updatedAt: number; // 最後に書き込まれた時刻（一覧の並び順に使う。まだなら 0）
-  isNew: boolean; // 住人がさっき立てたばかりで、まだ開いていない
+  updatedAt: number; // 最後に書き込まれた時刻（一覧の並び順に使う）
+  isNew: boolean; // この画面を開いたあとに立ったスレッドで、まだ開いていない
 };
 
-const toLive = (t: ThreadData, isNew = false): LiveThread => ({ ...t, shown: [], updatedAt: 0, isNew });
+/** サーバーのスレッドを、時刻 now の時点で見えている形にする（まだ立っていないスレッドは出さない） */
+function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Set<string>): LiveThread[] {
+  return threads
+    .filter((t) => t.createdAt <= now)
+    .map((t) => {
+      const times = revealTimes(t);
+      const shown = t.posts
+        .map((p, k) => ({ ...p, postedAt: new Date(times[k]) }))
+        .filter((p) => p.postedAt.getTime() <= now);
+      return { ...t, shown, updatedAt: lastPostedAt(t, now), isNew: t.createdAt > openedAt && !seen.has(t.id) };
+    });
+}
 
 export default function ThreadPage() {
-  const { myAvatar } = useGame();
   const board = MOCK_BOARD;
-  const [threads, setThreads] = useState<LiveThread[]>(() => board.threads.map((t) => toLive(t)));
-  const [attempts, setAttempts] = useState(0); // AI にスレッドを立ててもらった回数（失敗も数える）
-  const [creating, setCreating] = useState(false); // いま AI がスレッドを作っている最中か
+  const residents: Resident[] = board.residents; // 住人は全員で共有しているので、だれかの分身には入れ替えない
+  const [shared, setShared] = useState<SharedThread[] | null>(null); // サーバーから受け取ったスレッド（読み込む前は null）
+  const [failed, setFailed] = useState(false); // 読み込みに失敗したか
+  const [offset, setOffset] = useState(0); // サーバーの時計と、この端末の時計のずれ（ミリ秒）
+  // いまの時刻（サーバーの時計に合わせたもの）。読み込むまでは 0（何も出さない）
+  // ※ 最初から Date.now() にすると、Next.js がページを作り置きするときの時刻で固まってしまうので、読み込んでから入れる
+  const [now, setNow] = useState(0);
+  const [openedAt, setOpenedAt] = useState<number | null>(null); // この画面を開いた時刻（「NEW」の印に使う）
+  const [seen, setSeen] = useState<Set<string>>(() => new Set()); // 開いたことのあるスレッド
   const [openId, setOpenId] = useState<string | null>(null); // 開いているスレッド（null なら一覧）
   const [bannerClosed, setBannerClosed] = useState(false); // 下の広告を × で閉じたか
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  // 住人の一覧。自分の分身がいれば、1人目をその分身に入れ替える
-  const residents: Resident[] = board.residents.map((r, i) =>
-    i === 0 && myAvatar?.profile
-      ? { ...r, name: `名無しの${myAvatar.profile.archetype}`, type: myAvatar.profile.type, isMine: true }
-      : r,
-  );
-
-  const openThread = threads.find((t) => t.id === openId) ?? null;
-  const hasPending = threads.some((t) => t.shown.length < t.posts.length); // まだ書き込まれていないレスがあるか
-
-  // 少し待ってから、どこかのスレッドにレスを1件書き込む。書き込むたびに threads が変わるので、また次を待つ
+  // 数秒ごとに、サーバーへ掲示板を読みに行く（新しいスレッドは、サーバーが立てて保存している）
   useEffect(() => {
-    if (!hasPending) return;
-    const wait = MIN_WAIT + Math.random() * (MAX_WAIT - MIN_WAIT);
-    const timer = setTimeout(() => {
-      const pending = threads.filter((t) => t.shown.length < t.posts.length);
-      const open = pending.find((t) => t.id === openId);
-      const pick = open && Math.random() < OPEN_THREAD_BIAS ? open : pending[Math.floor(Math.random() * pending.length)];
-      setThreads((ts) =>
-        ts.map((t) =>
-          t.id === pick.id
-            ? { ...t, shown: [...t.shown, { ...t.posts[t.shown.length], postedAt: new Date() }], updatedAt: Date.now() }
-            : t,
-        ),
-      );
-    }, wait);
-    return () => clearTimeout(timer); // 画面を離れたら待ちをやめる
-  }, [threads, openId, hasPending]);
-
-  // AI に送る「いまの住人」と「もう立っているスレッドのタイトル」。タイマーの中から最新の値を読めるように ref に入れておく
-  const latest = useRef({ residents, titles: [] as string[] });
-  useEffect(() => {
-    latest.current = { residents, titles: threads.map((t) => t.title) };
-  });
-
-  // しばらく待ってから、AI の住人に新しいスレッドを立ててもらう
-  const canCreate = attempts < MAX_NEW_THREADS;
-  useEffect(() => {
-    if (!canCreate || creating) return;
-    const timer = setTimeout(async () => {
-      setCreating(true);
+    let stopped = false;
+    const load = async () => {
       try {
-        const thread = await requestNewThread(latest.current.residents, latest.current.titles);
-        setThreads((ts) => [...ts, { ...toLive(thread, true), updatedAt: Date.now() }]);
+        const data = await fetchBoard();
+        if (stopped) return;
+        const diff = data.now - Date.now();
+        setShared(data.threads);
+        setOffset(diff);
+        setNow(data.now);
+        setOpenedAt((t) => t ?? data.now);
+        setFailed(false);
       } catch (e) {
-        console.warn("[thread] スレッドを立てられませんでした:", e); // 失敗しても、次の回にまた試す
-      } finally {
-        setCreating(false);
-        setAttempts((a) => a + 1);
+        console.warn("[thread] 掲示板を読み込めませんでした:", e); // 次の回にまた試す
+        if (!stopped) setFailed(true);
       }
-    }, attempts === 0 ? FIRST_THREAD_WAIT : NEW_THREAD_WAIT);
-    return () => clearTimeout(timer);
-  }, [attempts, canCreate, creating]);
+    };
+    load();
+    const timer = setInterval(load, POLL_INTERVAL);
+    return () => {
+      stopped = true;
+      clearInterval(timer); // 画面を離れたら読みに行くのをやめる
+    };
+  }, []);
+
+  // 時計を進める。見える時刻になったレスが、少しずつ画面に出る
+  const loaded = shared !== null;
+  useEffect(() => {
+    if (!loaded) return; // 読み込むまでは進めない
+    const timer = setInterval(() => setNow(Date.now() + offset), TICK);
+    return () => clearInterval(timer);
+  }, [offset, loaded]);
+
+  const threads = shared && openedAt !== null ? toLive(shared, now, openedAt, seen) : [];
+  const openThread = threads.find((t) => t.id === openId) ?? null;
 
   // 見ている人がいま画面のいちばん下あたりにいるか。スクロールするたびに確かめておく
   // （新しいレスが増える前の位置で判断したいので、state ではなく ref に入れる）
@@ -147,7 +140,7 @@ export default function ThreadPage() {
 
   // スレッドを開く（「NEW」の印も消す）／一覧に戻る
   const open = (id: string) => {
-    setThreads((ts) => ts.map((t) => (t.id === id ? { ...t, isNew: false } : t)));
+    setSeen((s) => new Set(s).add(id));
     setOpenId(id);
     window.scrollTo(0, 0);
   };
@@ -155,6 +148,7 @@ export default function ThreadPage() {
     setOpenId(null);
     window.scrollTo(0, 0);
   };
+
 
   return (
     // 昔ながらの文字だけの掲示板のように、薄いグレーの背景に黒い文字で出す
@@ -201,7 +195,7 @@ export default function ThreadPage() {
               boardName={board.name}
               threads={threads}
               residents={residents}
-              status={creating ? "creating" : canCreate ? "waiting" : "done"}
+              status={failed ? "failed" : loaded ? "waiting" : "loading"}
               onOpen={open}
             />
           )}
@@ -254,7 +248,7 @@ function BoardView(props: {
   boardName: string;
   threads: LiveThread[];
   residents: Resident[];
-  status: "waiting" | "creating" | "done"; // 新しいスレッドを 待っている／作っている最中／もう立てない
+  status: "loading" | "failed" | "waiting"; // 読み込み中／読み込みに失敗／次のスレッドを待っている
   onOpen: (id: string) => void;
 }) {
   const { boardName, threads, residents, status, onOpen } = props;
@@ -306,9 +300,9 @@ function BoardView(props: {
 
       {/* いちばん下：新しいスレッドの様子 */}
       <div className="border-t border-zinc-400 pt-3 pb-4 text-sm text-zinc-600">
-        {status === "creating" && <p className="animate-pulse">住人が新しいスレッドを書き込んでいます…</p>}
+        {status === "loading" && <p className="animate-pulse">掲示板を読み込んでいます…</p>}
+        {status === "failed" && <p>掲示板を読み込めませんでした。しばらくすると、もう一度読み込みます</p>}
         {status === "waiting" && <p className="animate-pulse">住人が次のスレッドを考え中…</p>}
-        {status === "done" && <p>新しいスレッドはまだありません</p>}
       </div>
     </>
   );

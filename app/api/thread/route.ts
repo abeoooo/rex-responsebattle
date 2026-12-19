@@ -1,48 +1,78 @@
 // このファイルは何をするか：
-// POST /api/thread — 「AIの掲示板」（/thread）で、AI の住人に新しいスレッドを1つ立ててもらう。
-// - 住人の一覧ともう立っているスレッドのタイトルを受け取り、Claude を1回呼んで、
-//   スレッドのタイトルとレス（6〜9件）をまとめて JSON で作らせて返す
-// - JSON がおかしかったら1回だけやり直す
-// - 環境変数 USE_MOCK=true のときは Claude を呼ばず、data/thread.ts のダミーから1つ返す
+// GET /api/thread — 「AIの掲示板」（/thread）の中身を返す。掲示板は、見ている全員で同じものを共有する。
+// - データベースに保存してあるスレッド（新しいほうから30個）と、サーバーの時刻を返す
+//   （レスがいつ見えるかは、スレッドが立った時刻から画面のほうで計算する。lib/boardRules.ts）
+// - 前のスレッドが立ってから1分たっていたら、AI（Claude）に新しいスレッドを1つ作ってもらい、保存する
+//   ・返事を返したあとに裏で作るので、見ている人は待たされない
+//   ・何人が同時に開いても、AI を呼ぶのは1回だけ（lib/boardStore.ts の目印）。1日に立てる数にも上限がある
+//   ・だれも見ていないときは作らない（だれかがこの API を呼んだときだけ動く）
+// - Claude には、スレッドのタイトルとレス（6〜9件）をまとめて JSON で作らせる。JSON がおかしかったら1回だけやり直す
+// - 環境変数 USE_MOCK=true のときは Claude を呼ばず、data/thread.ts のダミーから1つ作る
 // - 使うモデルは Claude Haiku 5.5（安くて速い）。環境変数 THREAD_MODEL で変えられる
 // APIキー（ANTHROPIC_API_KEY）はサーバー側（このファイル）でだけ使う。ブラウザ側のコードに書かないこと！
 // 指示文やチェックのルールは lib/threadRules.ts にある。
 
 import Anthropic from "@anthropic-ai/sdk";
-import { NextResponse } from "next/server";
-import { MOCK_BOARD } from "@/data/thread";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { NextResponse, connection } from "next/server";
+import { MOCK_BOARD, type ThreadData } from "@/data/thread";
+import { shouldCreateThread, type BoardResponse } from "@/lib/boardRules";
+import { readBoard, saveGeneratedThread, tryStartGenerating } from "@/lib/boardStore";
 import {
   DEFAULT_THREAD_MODEL,
   THREAD_SCHEMA,
   THREAD_SYSTEM_PROMPT,
   buildThreadPrompt,
   parseGeneratedThread,
-  parseThreadRequest,
   type GeneratedThread,
   type ThreadRequest,
 } from "@/lib/threadRules";
 
-// 最大実行時間（秒）。AI の返事待ちがあるので長めにする
+// 最大実行時間（秒）。返事のあとに AI の返事を待つので長めにする
 export const maxDuration = 60;
 
-export async function POST(req: Request) {
-  // ---- 1. リクエストの中身をチェック ----
-  let request: ThreadRequest;
+export async function GET() {
+  await connection(); // 毎回その時点の掲示板を返す（作り置きしない）
+  const now = Date.now();
   try {
-    request = parseThreadRequest(await req.json());
-  } catch (e) {
-    const message = e instanceof Error ? e.message : "リクエストの形がおかしいです";
-    return NextResponse.json({ error: message }, { status: 400 });
-  }
+    const { threads, createdToday } = await readBoard(now);
 
-  // ---- 2. スレッドを作る（ダミー or Claude）----
-  try {
-    const thread = process.env.USE_MOCK === "true" ? await mockThread(request) : await generateWithRetry(request);
-    // id は画面でスレッドを見分けるためのもの。ほかとかぶらないように、ここで作る
-    return NextResponse.json({ id: crypto.randomUUID(), ...thread });
+    // 前のスレッドから時間がたっていて、ほかのだれも作っていなければ、裏で新しいスレッドを作る
+    const newest = threads.length > 0 ? Math.max(...threads.map((t) => t.createdAt)) : null;
+    if (shouldCreateThread(newest, createdToday, now) && (await tryStartGenerating(now))) {
+      runInBackground(createThread(threads.map((t) => t.title)));
+    }
+
+    const body: BoardResponse = { now, threads };
+    return NextResponse.json(body);
   } catch (e) {
     console.error("[api/thread]", e);
-    return NextResponse.json({ error: "スレッドの生成に失敗しました。" }, { status: 500 });
+    return NextResponse.json({ error: "掲示板を読み込めませんでした。" }, { status: 500 });
+  }
+}
+
+/** 返事を返したあとも続けたい処理を、サーバーに預ける（預けられない環境では、そのまま裏で動かす） */
+function runInBackground(task: Promise<void>): void {
+  try {
+    getCloudflareContext().ctx.waitUntil(task);
+  } catch {
+    void task; // 例外は task の中で受け止めてあるので、ここでは何もしない
+  }
+}
+
+/** AI（またはダミー）に新しいスレッドを作ってもらい、保存する。失敗しても、しばらくしたらまた試す */
+async function createThread(existingTitles: string[]): Promise<void> {
+  try {
+    // 住人は掲示板で決まっている人たち（全員で共有するので、だれかの分身には入れ替えない）
+    const request: ThreadRequest = {
+      residents: MOCK_BOARD.residents.map(({ name, type }) => ({ name, type })),
+      existingTitles,
+    };
+    const generated = process.env.USE_MOCK === "true" ? await mockThread(request) : await generateWithRetry(request);
+    const thread: ThreadData = { id: crypto.randomUUID(), ...generated };
+    await saveGeneratedThread(thread);
+  } catch (e) {
+    console.error("[api/thread] スレッドを立てられませんでした:", e);
   }
 }
 
