@@ -9,6 +9,7 @@
 
 import { createContext, useContext, type MouseEvent } from "react";
 import { FILLER_POSTS, RELATED_REPLIES, SEARCH_LINE_REPLIES, SPECTATOR_REPLIES, TOPIC_REPLIES, type SpectatorReply } from "@/components/timelineFillers";
+import { PROFILE_REPLIES } from "@/components/profileReplies";
 
 /** 投稿に出す数字（返信・リポスト・いいね・表示回数）。タイムラインと詳細で同じ数字にするために、ここで決める */
 export type Counts = { replies: number; reposts: number; likes: number; views: number };
@@ -31,7 +32,11 @@ export const PostMenuContext = createContext<((meta: PostMeta) => void) | null>(
  * 投稿への返信の数（2 か 3。投稿のIDで決まり、いつも同じ）。
  * 返信（-r0 など）と、引用（-q0 など）には、返信をつけない（0）。
  */
-export const replyCountOf = (postId: string): number => (/-(r|q)\d+$/.test(postId) ? 0 : 2 + (hashOf(postId) % 2));
+export const replyCountOf = (postId: string): number => {
+  if (/-(r|q)\d+$/.test(postId)) return 0; // 返信への返信・引用には、返信をつけない
+  if (postId.startsWith("past-")) return 2; // プロフィールの投稿は、2件ずつ用意している
+  return 2 + (hashOf(postId) % 2);
+};
 
 /** 関係ない投稿（FILLER_POSTS）の数字。FillerPost の表示と同じ式 */
 export const fillerCounts = (likes: number, postId: string): Counts => ({
@@ -85,10 +90,12 @@ export const repliesOfPost = (p: Pick<PostMeta, "postId" | "handle" | "topic" | 
   const h = hashOf(p.postId);
   const authored = repliesFor(p.handle);
   const lineKey = p.topic ? lineKeyOf(p.text) : undefined;
+  // プロフィールの投稿は、その投稿の本文に決めた返信（PROFILE_REPLIES）
+  const profile = PROFILE_REPLIES[p.text];
   // トレンドのワードに決めた返信（あれば）→ 一言に合わせた返信
-  const texts: string[] = authored.length > 0 ? [] : [...(p.topic ? (TOPIC_REPLIES[p.topic] ?? []) : []), ...(lineKey ? SEARCH_LINE_REPLIES[lineKey] : [])];
+  const texts: string[] = profile ?? (authored.length > 0 ? [] : [...(p.topic ? (TOPIC_REPLIES[p.topic] ?? []) : []), ...(lineKey ? SEARCH_LINE_REPLIES[lineKey] : [])]);
   const base: SpectatorReply[] =
-    authored.length > 0
+    authored.length > 0 && !profile
       ? authored
       : texts.map((text, k) => {
           const a = SPECTATOR_REPLIES[(h + k * 3) % SPECTATOR_REPLIES.length];

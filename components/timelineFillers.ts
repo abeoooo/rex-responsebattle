@@ -224,7 +224,7 @@ export const RELATED_REPLIES: Record<string, { by: string; text: string }[]> = {
   ],
   "@shinya_jisui": [
     { by: "@panko_bakery", text: "卵があれば、うちもパンの材料で勝てそうです" },
-    { by: "@ramen_meguri", text: "卵のせは替え玉より強い、と言いたい" },
+    { by: "@ramen_meguri", text: "卵をのせたラーメンも、替え玉と同じくらい好きです" },
     { by: "@nekojarashi_nou", text: "卵があれば、炒めご飯が一品できますね" },
   ],
   "@toshokan_hito": [
@@ -253,7 +253,7 @@ export const RELATED_REPLIES: Record<string, { by: string; text: string }[]> = {
     { by: "@jitensha_tsukin", text: "止まるところを、ゆっくり練習するのがおすすめです" },
   ],
   "@kanyou_shokubutsu": [
-    { by: "@nekojarashi_nou", text: "今年は耐えたのはおめでとうございます。株の数が多いと枯れやすいので" },
+    { by: "@nekojarashi_nou", text: "今年は耐えたのはおめでとうございます。来年も続けられますように" },
     { by: "@shinya_jisui", text: "水やりを忘れないように、冷蔵庫に付箋を貼るのをおすすめします" },
     { by: "@shinya_jisui", text: "水やりの予定をスマホに入れると、忘れにくいです" },
   ],
@@ -284,7 +284,7 @@ export const RELATED_REPLIES: Record<string, { by: string; text: string }[]> = {
   ],
   "@tsukkomi_tantou": [
     { by: "@chuuritsu", text: "たしかに、反論の形になってないですね" },
-    { by: "@torisugari_neko", text: "草って言う人、だいたい反論できてないの確認済み（ｗ）" },
+    { by: "@torisugari_neko", text: "「草」って書く人は、ツッコミを楽しんでいるんですね" },
     { by: "@shinpan_fan", text: "反論になっているか、一度整理してみるとよさそうです" },
   ],
   "@heiwa_shugi": [

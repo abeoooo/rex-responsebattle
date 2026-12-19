@@ -504,6 +504,17 @@ export default function BattlePage() {
         postId={id}
         onProfile={() => openProfile(p >= 0 ? (p as PlayerIndex) : handle)}
         iconColor={p >= 0 ? `${PLAYER_BG[colorOf(p as PlayerIndex)]} text-[17px] font-bold text-white` : undefined}
+        onOpen={() =>
+          openDetail({
+            postId: id,
+            name: u.name,
+            handle,
+            icon: u.icon,
+            text,
+            time: pastTimeOf(handle, k, startedAt ?? new Date(2026, 11, 19).getTime()),
+            counts: fillerCounts(20 + ((hashOf(id) * 3) % 3000), id),
+          })
+        }
       />
     );
   };
