@@ -59,6 +59,7 @@ const SPECIAL_ICONS: Record<string, string> = {
   "@rizap_tech_pr": "/avatars/rizap_tech_pr.png", // RIZAPテクノロジーズ株式会社のアイコン画像
   "@nulabjp": "/avatars/nulabjp.png", // 株式会社ヌーラボのアイコン画像
   "@KDDITechnology": "/avatars/KDDITechnology.png", // 株式会社KDDIテクノロジーのアイコン画像
+  "@WingArc": "/avatars/WingArc.png", // ウイングアーク1st株式会社のアイコン画像
 };
 
 /** @ID からアイコン画像のパスを返す（なければ undefined） */
