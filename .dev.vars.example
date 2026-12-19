@@ -9,6 +9,8 @@ USE_MOCK=true
 
 # 本物の AI で試すときだけ、下の行の # を外してキーを書く
 # GEMINI_API_KEY=xxxxxxxx
+# 掲示板（/thread）と、ログインした人の「人物メモ」で使う Claude の APIキー
+# ANTHROPIC_API_KEY=xxxxxxxx
 
 # Discord ログインを試すときだけ、下の2行の # を外して値を書く（手順は docs/discord-login.md）
 # DISCORD_CLIENT_ID=123456789012345678

@@ -148,6 +148,15 @@ test("対戦する2体：Discord で参加した人の分身には、Discord の
   assert.ok(fighters && !("iconUrl" in fighters[1]), "ログインなしの人には、アイコンを付けない");
 });
 
+test("対戦する2体：アイコンを付けても、開始のときに付いた人物メモ（persona）は消えない", () => {
+  const [first, second] = makeParticipants(2);
+  const icon = "https://cdn.discordapp.com/avatars/123/abc.png?size=128";
+  const withPersona = { ...first, avatar: { ...first.avatar, persona: "興味：対戦ゲーム" }, user: { name: "たろう", iconUrl: icon } };
+  const fighters = pickFighters([withPersona, second]);
+  assert.equal(fighters?.[0].persona, "興味：対戦ゲーム");
+  assert.equal(fighters?.[0].iconUrl, icon);
+});
+
 test("対戦する2体：Discord 以外の場所の画像は、アイコンとして付けない", () => {
   const [first, second] = makeParticipants(2);
   const fighters = pickFighters([{ ...first, user: { name: "たろう", iconUrl: "https://example.com/a.png" } }, second]);

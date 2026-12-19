@@ -45,6 +45,9 @@ export type Avatar = {
   // Discord のアイコン画像の URL。Discord でログインして参加した人だけ入る（入っていなければ、今まで通りのアイコンを出す）。
   // PC の待機画面で開始したときに、部屋の参加者の情報から付ける（lib/roomRules.ts の pickFighters）
   iconUrl?: string;
+  // 人物メモ：その人らしさを AI がまとめた短い文章（lib/persona.ts）。レスバの AI への指示文にだけ使い、画面には出さない。
+  // PC の待機画面で開始したときに、サーバーが付ける（Discord でログインした人で、メモがあるときだけ）
+  persona?: string;
 };
 
 /** プレイヤー番号。0 = プレイヤー1、1 = プレイヤー2 */
