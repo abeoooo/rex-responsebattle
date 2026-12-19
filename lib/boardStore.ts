@@ -5,6 +5,7 @@
 // 表（テーブル）は3つ：
 //   board_threads … スレッド。タイトル・立てた住人・レス（全部まとめて JSON。見える時刻つき）・立った時刻
 //                   ・来ている常連（今まで遊んだ人の分身。名前と ID）・常連の人柄（AI にだけ渡す。画面には返さない）
+//                   ・最後のレスが見える時刻（last_at。一覧＝現行スレは、これの新しい順に BOARD_LIMIT 個。それより後ろは過去ログ）
 //   board_locks   … 「いま AI がスレッドを作っている（続きを作っている）最中」の目印（何人が同時に開いても、AI を1回だけ呼ぶため）
 //   board_usage   … 日ごとに AI を呼んだ回数（1日の上限を超えないため）
 // 時間の計算（レスがいつ見えるか、いつ次を立てるか）は lib/boardRules.ts にある。
@@ -12,8 +13,14 @@
 
 import { MOCK_BOARD, type Resident, type ThreadData, type ThreadPost } from "@/data/thread";
 import {
+  ARCHIVE_PAGE_SIZE,
   BOARD_LIMIT,
   DAY,
+  FULL_POSTS,
+  REVIVE_INTERVAL,
+  REVIVE_MIN_IDLE,
+  lastAt,
+  type ArchiveResponse,
   boardOf,
   type BoardStats,
   GENERATING_TIMEOUT,
@@ -67,6 +74,14 @@ async function getBoardDb(): Promise<D1> {
     const has = (name: string) => columns.some((column) => column.name === name);
     if (!has("regulars")) await db.prepare(`ALTER TABLE board_threads ADD COLUMN regulars TEXT`).run();
     if (!has("regular_notes")) await db.prepare(`ALTER TABLE board_threads ADD COLUMN regular_notes TEXT`).run();
+    //   last_at       … 最後のレスが見える時刻（一覧の並び順と、過去ログに分けるのに使う）。前のスレッドは、レスの時刻から入れる
+    if (!has("last_at")) {
+      await db.prepare(`ALTER TABLE board_threads ADD COLUMN last_at INTEGER`).run();
+      await db
+        .prepare(`UPDATE board_threads SET last_at = COALESCE(json_extract(posts, '$[#-1].at'), created_at) WHERE last_at IS NULL`)
+        .run();
+    }
+    await db.prepare(`CREATE INDEX IF NOT EXISTS board_threads_last ON board_threads (last_at)`).run();
     schemaReady = true;
   }
   return db;
@@ -91,7 +106,8 @@ async function insertThread(db: D1, t: SharedThread, notes: string[] = []): Prom
   const regulars = t.regulars && t.regulars.length > 0 ? t.regulars : null;
   await db
     .prepare(
-      `INSERT OR IGNORE INTO board_threads (id, title, created_by, posts, created_at, regulars, regular_notes) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO board_threads (id, title, created_by, posts, created_at, regulars, regular_notes, last_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       t.id,
@@ -101,6 +117,7 @@ async function insertThread(db: D1, t: SharedThread, notes: string[] = []): Prom
       t.createdAt,
       regulars && JSON.stringify(regulars),
       regulars && JSON.stringify(notes),
+      lastAt(t),
     )
     .run();
 }
@@ -122,11 +139,11 @@ async function readStats(db: D1): Promise<BoardStats> {
   return { threads: total?.threads ?? 0, posts: total?.posts ?? 0, byBoard };
 }
 
-/** 掲示板の様子：新しいほうから BOARD_LIMIT 個のスレッド、この24時間に立ったスレッドの数、全体の数 */
+/** 掲示板の様子：最後に書き込まれた順に BOARD_LIMIT 個のスレッド（現行スレ）、この24時間に立ったスレッドの数、全体の数 */
 export async function readBoard(now: number): Promise<{ threads: SharedThread[]; createdToday: number; stats: BoardStats }> {
   const db = await getBoardDb();
   let { results } = await db
-    .prepare(`SELECT ${COLUMNS} FROM board_threads ORDER BY created_at DESC LIMIT ?`)
+    .prepare(`SELECT ${COLUMNS} FROM board_threads ORDER BY last_at DESC LIMIT ?`)
     .bind(BOARD_LIMIT)
     .all<ThreadRow>();
 
@@ -134,7 +151,7 @@ export async function readBoard(now: number): Promise<{ threads: SharedThread[];
   if (results.length === 0) {
     for (const t of seedThreads(MOCK_BOARD.threads, now)) await insertThread(db, t);
     ({ results } = await db
-      .prepare(`SELECT ${COLUMNS} FROM board_threads ORDER BY created_at DESC LIMIT ?`)
+      .prepare(`SELECT ${COLUMNS} FROM board_threads ORDER BY last_at DESC LIMIT ?`)
       .bind(BOARD_LIMIT)
       .all<ThreadRow>());
   }
@@ -147,15 +164,15 @@ export async function readBoard(now: number): Promise<{ threads: SharedThread[];
   return { threads: results.map(fromRow), createdToday: count?.n ?? 0, stats: { ...stats, regulars: await countRegulars(db) } };
 }
 
-/** name の目印を付ける。ほかの人がもう付けていたら false。目印は GENERATING_TIMEOUT で切れる */
-async function tryLock(name: string, now: number): Promise<boolean> {
+/** name の目印を付ける。ほかの人がもう付けていたら false。目印は ttl（ミリ秒。ふつうは GENERATING_TIMEOUT）で切れる */
+async function tryLock(name: string, now: number, ttl = GENERATING_TIMEOUT): Promise<boolean> {
   const db = await getBoardDb();
   const { meta } = await db
     .prepare(
       `INSERT INTO board_locks (name, until) VALUES (?, ?)
        ON CONFLICT(name) DO UPDATE SET until = excluded.until WHERE board_locks.until < ?`,
     )
-    .bind(name, now + GENERATING_TIMEOUT, now)
+    .bind(name, now + ttl, now)
     .run();
   return meta.changes > 0;
 }
@@ -225,7 +242,10 @@ export async function appendPosts(thread: SharedThread, more: ThreadPost[]): Pro
     const last = revealTimes(current).at(-1) ?? current.createdAt;
     const times = scheduleTimes(popularityOfThread(current), Math.max(last, Date.now()), more.length, false);
     const posts = [...current.posts, ...more.map((p, k) => ({ ...p, at: times[k] }))];
-    await db.prepare(`UPDATE board_threads SET posts = ? WHERE id = ?`).bind(JSON.stringify(posts), current.id).run();
+    await db
+      .prepare(`UPDATE board_threads SET posts = ?, last_at = ? WHERE id = ?`)
+      .bind(JSON.stringify(posts), lastAt({ ...current, posts }), current.id)
+      .run();
   }
   await unlock(db, `more:${thread.id}`);
 }
@@ -283,4 +303,41 @@ export async function readRegularNotes(threadId: string): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+// ===== 掘り起こし・過去ログ =====
+
+/**
+ * 「掘り起こし（止まった古いスレッドに書き込みを付ける）をしてよいか」の目印を付ける。
+ * 目印は外さず、REVIVE_INTERVAL で切れるのを待つ（＝掘り起こしは REVIVE_INTERVAL に1回まで）
+ */
+export function tryStartReviving(now: number): Promise<boolean> {
+  return tryLock("revive", now, REVIVE_INTERVAL);
+}
+
+/** 掘り起こしの候補：最後の書き込みから REVIVE_MIN_IDLE 以上止まっていて、レスが埋まっていないスレッドを、ランダムに少し */
+export async function readReviveCandidates(now: number): Promise<SharedThread[]> {
+  const db = await getBoardDb();
+  const { results } = await db
+    .prepare(`SELECT ${COLUMNS} FROM board_threads WHERE last_at < ? AND json_array_length(posts) < ? ORDER BY RANDOM() LIMIT 30`)
+    .bind(now - REVIVE_MIN_IDLE, FULL_POSTS)
+    .all<ThreadRow>();
+  return results.map(fromRow);
+}
+
+/**
+ * 過去ログの page ページ目（1から）。現行スレ（最後に書き込まれた順の上位 BOARD_LIMIT 個）より後ろのスレッドを、
+ * 最後に書き込まれた順に ARCHIVE_PAGE_SIZE 個ずつ
+ */
+export async function readArchive(page: number, now: number): Promise<ArchiveResponse> {
+  const db = await getBoardDb();
+  const count = await db.prepare(`SELECT COUNT(*) AS n FROM board_threads`).first<{ n: number }>();
+  const total = Math.max(0, (count?.n ?? 0) - BOARD_LIMIT);
+  const pages = Math.max(1, Math.ceil(total / ARCHIVE_PAGE_SIZE));
+  const p = Math.min(Math.max(1, page), pages);
+  const { results } = await db
+    .prepare(`SELECT ${COLUMNS} FROM board_threads ORDER BY last_at DESC LIMIT ? OFFSET ?`)
+    .bind(ARCHIVE_PAGE_SIZE, BOARD_LIMIT + (p - 1) * ARCHIVE_PAGE_SIZE)
+    .all<ThreadRow>();
+  return { now, threads: results.map(fromRow), total, page: p, pages };
 }

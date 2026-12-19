@@ -13,6 +13,8 @@
 // - スレッドごとに、今まで遊んだ人の分身（常連。lib/regularRules.ts）を何人か選んで、住人に加える
 //   ・遊んだ人が増えるほど、1つのスレッドに来る常連が増え、常連が多いスレッドほど盛り上がりやすい
 //   ・名前は「（Discord の名前）の分身」（ゲストは「理屈屋の分身」など）。ログインしている人には、自分の分身の ID を返す（「（あなた）」の印）
+// - 止まった古いスレッドを、REVIVE_INTERVAL に1回まで掘り起こす（AI に数件の続きを書いてもらい、一覧の上に戻す）
+// - GET /api/thread?archive=ページ … 過去ログ（現行スレより後ろのスレッド）を50個ずつ返す。読むだけで、AI は呼ばない
 // - 環境変数 USE_MOCK=true のときは Claude を呼ばず、data/thread.ts のダミーから1つ作る
 // - 使うモデルは Claude Haiku 5.5（安くて速い）。環境変数 THREAD_MODEL で変えられる
 // APIキー（ANTHROPIC_API_KEY）はサーバー側（このファイル）でだけ使う。ブラウザ側のコードに書かないこと！
@@ -31,6 +33,9 @@ import {
   nextBatchSize,
   popularityOf,
   popularityOfThread,
+  pickRevival,
+  reviveBatchSize,
+  lastAt,
   revealTimes,
   shouldCreateThread,
   targetPostCount,
@@ -39,12 +44,15 @@ import {
 } from "@/lib/boardRules";
 import {
   appendPosts,
+  readArchive,
   readBoard,
+  readReviveCandidates,
   readRegularNotes,
   readRegularSources,
   saveGeneratedThread,
   tryStartContinuing,
   tryStartGenerating,
+  tryStartReviving,
   tryUseAiCall,
 } from "@/lib/boardStore";
 import {
@@ -63,7 +71,7 @@ import {
   type ThreadRequest,
   type ThreadResident,
 } from "@/lib/threadRules";
-import { pickRegulars, regularId } from "@/lib/regularRules";
+import { pickRegulars, pickStarter, regularId } from "@/lib/regularRules";
 
 /** 決まった住人（どのスレッドにもいる）。このあとに、スレッドごとの常連が続く */
 const RESIDENTS: ThreadResident[] = MOCK_BOARD.residents.map(({ name, type }) => ({ name, type }));
@@ -74,6 +82,18 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   await connection(); // 毎回その時点の掲示板を返す（作り置きしない）
   const now = Date.now();
+
+  // 過去ログ（?archive=ページ）は、読むだけ
+  const archive = new URL(req.url).searchParams.get("archive");
+  if (archive !== null) {
+    try {
+      return NextResponse.json(await readArchive(Number.parseInt(archive, 10) || 1, now));
+    } catch (e) {
+      console.error("[api/thread] archive", e);
+      return NextResponse.json({ error: "過去ログを読み込めませんでした。" }, { status: 500 });
+    }
+  }
+
   try {
     const { threads, createdToday, stats } = await readBoard(now);
 
@@ -91,6 +111,14 @@ export async function GET(req: Request) {
       if (!(await tryStartContinuing(t.id, now))) continue; // ほかの人がもう作っている
       if (await tryUseAiCall(now)) runInBackground(continueThread(t));
       break;
+    }
+
+    // 止まった古いスレッドを、ときどき掘り起こす（REVIVE_INTERVAL に1回まで）。一覧の上に戻ってくる
+    if (await tryStartReviving(now)) {
+      const target = pickRevival(await readReviveCandidates(now), now);
+      if (target && (await tryStartContinuing(target.id, now)) && (await tryUseAiCall(now))) {
+        runInBackground(continueThread(target, { revive: true }));
+      }
     }
 
     const body: BoardResponse = { now, threads, stats, mine: await myRegularId(req) };
@@ -129,6 +157,8 @@ async function createThread(existingTitles: string[]): Promise<void> {
     const regulars = pickRegulars(await readRegularSources().catch(() => []));
     const residents = [...RESIDENTS, ...regulars.map((r) => ({ name: r.resident.name, type: r.resident.type, note: r.note }))];
     const request: ThreadRequest = { residents, existingTitles };
+    // スレ主を先に決める（常連がいれば、だいたい6割は常連がスレ主）
+    const starter = pickStarter(RESIDENTS.length, regulars.length);
     // 先に id を決めると、人気度（過疎〜祭り）・最終的なレスの数・板が決まる（常連が多いほど盛り上がりやすい）。
     // スレの型とお題のヒントはランダムに選ぶ（似たようなスレばかりにならないように）
     const id = crypto.randomUUID();
@@ -136,27 +166,34 @@ async function createThread(existingTitles: string[]): Promise<void> {
       count: Math.min(targetPostCount(id, regulars.length), POSTS_PER_BATCH),
       mood: popularityOf(id, regulars.length),
       board: BOARDS[boardOf(id)],
+      starter,
       ...pickTopic(),
     };
     const generated =
       process.env.USE_MOCK === "true" ? await mockThread(request, plan) : await generateWithRetry(() => callClaude(request, plan));
-    const thread: ThreadData = { id, ...generated, regulars: regulars.map((r) => r.resident) };
+    // AI が決めたスレ主が違っていても、決めたスレ主にそろえる（1件目もスレ主が書いたことにする）
+    const posts = generated.posts.map((p, k) => (k === 0 ? { ...p, author: starter } : p));
+    const thread: ThreadData = { id, ...generated, createdBy: starter, posts, regulars: regulars.map((r) => r.resident) };
     await saveGeneratedThread(thread, regulars.map((r) => r.note));
   } catch (e) {
     console.error("[api/thread] スレッドを立てられませんでした:", e);
   }
 }
 
-/** 伸びているスレッドの続きのレスを作ってもらい、うしろに足す。失敗しても、しばらくしたらまた試す */
-async function continueThread(thread: SharedThread): Promise<void> {
+/**
+ * スレッドの続きのレスを作ってもらい、うしろに足す。失敗しても、しばらくしたらまた試す。
+ * revive が true なら掘り起こし（止まっていたスレッドに、数件だけ書き込みを付ける）
+ */
+async function continueThread(thread: SharedThread, options: { revive?: boolean } = {}): Promise<void> {
   try {
-    const count = nextBatchSize(thread);
+    const count = options.revive ? reviveBatchSize(thread) : nextBatchSize(thread);
     const mood = popularityOfThread(thread);
     const residents = await residentsForPrompt(thread);
+    const idleMinutes = options.revive ? (Date.now() - lastAt(thread)) / 60_000 : undefined;
     const more =
       process.env.USE_MOCK === "true"
         ? await mockMorePosts(residents, count)
-        : await generateWithRetry(() => callClaudeForMore(thread, residents, count, mood));
+        : await generateWithRetry(() => callClaudeForMore(thread, residents, count, mood, idleMinutes));
     await appendPosts(thread, more);
   } catch (e) {
     console.error("[api/thread] スレッドの続きを作れませんでした:", e);
@@ -248,7 +285,9 @@ async function callClaudeForMore(
   residents: ThreadResident[],
   count: number,
   mood: ThreadPlan["mood"],
+  idleMinutes?: number,
 ): Promise<ThreadPost[]> {
-  const raw = await askClaude(buildContinuePrompt(residents, thread.title, thread.posts, count, mood, BOARDS[boardOf(thread.id)].label), MORE_POSTS_SCHEMA);
+  const prompt = buildContinuePrompt(residents, thread.title, thread.posts, count, mood, BOARDS[boardOf(thread.id)].label, idleMinutes);
+  const raw = await askClaude(prompt, MORE_POSTS_SCHEMA);
   return parseMorePosts(raw, residents.length, thread.posts.length + 1, count);
 }
