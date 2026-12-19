@@ -10,15 +10,25 @@ import { AXIS_KEYS } from "../lib/diagnosis.ts";
 
 // ===== 質問データの書き間違いチェック =====
 
-test("質問データ：質問は14問（4つの軸が3問ずつ＋攻撃性1問＋打たれ強さ1問）", () => {
-  assert.equal(questions.length, 14, `質問が ${questions.length} 問になっています。14問にしてください`);
+test("質問データ：質問は20問（4つの軸が3問ずつ＋攻撃性4問＋打たれ強さ4問）", () => {
+  assert.equal(questions.length, 20, `質問が ${questions.length} 問になっています。20問にしてください`);
   for (const axis of AXIS_KEYS) {
     const count = questions.filter((q) => q.target === axis).length;
     assert.equal(count, 3, `${axis} の質問が ${count} 問です。どっちつかずが出ないよう、3問にしてください`);
   }
   for (const target of ["aggression", "resilience"] as const) {
     const count = questions.filter((q) => q.target === target).length;
-    assert.equal(count, 1, `${target} の質問が ${count} 問です。1問にしてください`);
+    assert.equal(count, 4, `${target} の質問が ${count} 問です。4問にしてください`);
+  }
+});
+
+test("質問データ：攻撃性・打たれ強さにも、「そう思う」が逆の向きの質問がある（なんでも「そう思う」と答える人でも偏りにくくするため）", () => {
+  for (const target of ["aggression", "resilience"] as const) {
+    const directions = questions.filter((q) => q.target === target).map((q) => q.direction);
+    assert.ok(
+      directions.includes(1) && directions.includes(-1),
+      `${target} の質問が片方の向きだけになっています。direction を見直してください`,
+    );
   }
 });
 
