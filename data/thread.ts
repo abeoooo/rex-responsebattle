@@ -86,6 +86,25 @@ export const MOCK_BOARD: BoardData = {
   ],
   ideas: [
     {
+      id: "medamayaki",
+      title: "目玉焼きは醤油一択。異論は認めない",
+      createdBy: 2,
+      posts: [
+        { author: 2, text: "目玉焼きは醤油\nこれ以外ありえん" },
+        { author: 1, text: ">>1\nソース派ワイ、無事死亡" },
+        { author: 0, text: ">>1\n塩こしょうが一番素材の味わかるやろ\n醤油は味を消してる" },
+        { author: 2, text: ">>3\n素材の味（卵）\n卵の味なんて全部同じやん" },
+        { author: 3, text: "レスバ始まって草" },
+        { author: 0, text: ">>4\n同じと思ってる時点で舌が終わってるんよ" },
+        { author: 2, text: ">>6\n論点ずらすな\n醤油が合わない理由を言え" },
+        { author: 0, text: ">>7\n最初に言ったやろ\n日本語読めるか？" },
+        { author: 1, text: "ポップコーン持ってきた" },
+        { author: 2, text: ">>8\nはいはい効いてる効いてる" },
+        { author: 0, text: ">>10\nもうええわ\n明日も塩こしょうで食う" },
+        { author: 3, text: "ケチャップ派ワイ、静かに去る" },
+      ],
+    },
+    {
       id: "travel",
       title: "予定キッチリ派と気まぐれ派で旅行行ったら大変だった話",
       createdBy: 2,
