@@ -12,6 +12,7 @@
 //
 // QR コードから来た人（部屋に入っている人）は、この画面を開いたときに結果を会場の画面へ送る。
 // 送れなかったとき（満員・締め切り・電波が悪い）は、理由と「もう一度送る」ボタンを出す。
+// 送れたあとは、1秒ごとに部屋を見に行き、会場の画面でレスバが始まったら、同じレスバの画面（/battle）へ移る。
 
 "use client";
 
@@ -23,8 +24,10 @@ import { useGame } from "@/context/GameContext";
 import { GROUP_COLORS, characterOf } from "@/data/characters";
 import { fetchMe } from "@/lib/authClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, strengthOf, type AxisKey } from "@/lib/diagnosis";
-import { getJoinedRoomCode, submitAvatarToRoom } from "@/lib/roomClient";
+import { fetchRoomBattle, getJoinedRoomCode, setWatchRoomCode, submitAvatarToRoom } from "@/lib/roomClient";
 import type { Avatar } from "@/types";
+
+const WATCH_INTERVAL_MS = 1000; // 会場の画面でレスバが始まったかを見に行く間隔
 
 // カードの色（飾りの丸・スコアのバー）
 const COLORS = { circleA: "bg-sky-500", circleB: "bg-violet-500", bar: "bg-sky-400" };
@@ -42,7 +45,13 @@ type SendStatus = "waiting" | "sent" | "failed";
 
 export default function ResultPage() {
   const router = useRouter();
-  const { myAvatar, loaded } = useGame();
+  const game = useGame();
+  const { myAvatar, loaded } = game;
+  // useGame() の関数は描画のたびに作り直されるので、最新のものを入れ物に入れておく（待つ処理を毎回やり直さないため）
+  const gameRef = useRef(game);
+  useEffect(() => {
+    gameRef.current = game;
+  });
   const [sendStatus, setSendStatus] = useState<SendStatus>("waiting");
   const [sendError, setSendError] = useState("");
   const [sendCount, setSendCount] = useState(0); // 「もう一度送る」を押した回数。増えると、下の処理がもう一度動く
@@ -77,6 +86,30 @@ export default function ResultPage() {
       setSendStatus(error ? "failed" : "sent");
     });
   }, [loaded, myAvatar, sendCount]);
+
+  // 送れたら、会場の画面でレスバが始まるのを待つ。届いたら、そのレスバを持って /battle へ（PC と同じ画面を出す）
+  useEffect(() => {
+    const code = getJoinedRoomCode();
+    if (sendStatus !== "sent" || !code) return;
+    let moved = false;
+    const timer = setInterval(() => {
+      fetchRoomBattle(code)
+        .then((watched) => {
+          if (!watched || moved) return;
+          moved = true;
+          clearInterval(timer);
+          const { shared } = watched;
+          const { setAvatars, setOpening, setBattle } = gameRef.current;
+          setWatchRoomCode(code); // バトル画面は、この部屋の PC の進み具合に合わせて発言を出す
+          setAvatars(shared.battle.avatars);
+          setOpening(shared.opening);
+          setBattle(shared.battle);
+          router.push("/battle");
+        })
+        .catch(() => {}); // 一時的な通信エラーは無視して、次の回でやり直す
+    }, WATCH_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [sendStatus, router]);
 
   // 「もう一度送る」ボタン
   const retrySend = () => {

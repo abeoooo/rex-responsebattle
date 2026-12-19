@@ -11,6 +11,10 @@
 // 全部終わったら、右下の「結果を見る」で勝敗画面（/winner）へ進む。
 // レスバに出るのは2〜4人。3〜4人のときは乱戦で、発言ごとに「言い返した相手」（turn.target）への返信として出す。
 // 「自分」（ホームの左上のアイコン・通知・いいね欄）は、プレイヤー1 として見せる。
+// PC の待機画面から始めたときは、受け取ったレスバを部屋にも送る（lib/sharedBattle.ts）。部屋に参加したスマホは、
+// 結果画面でそれを待っていて、届いたらこの画面を開く（スマホではレスバを作らず、届いたものをそのまま同じように出す）。
+// 発言は、どの端末も「PC がスレッドを開いた時刻 + 番号 × TURN_INTERVAL_MS」に出すので、PC とスマホで同時に出る。
+// PC はスレッドを開いた時刻を部屋に送り、スマホはそれを1秒ごとに見に行く（端末ごとの時計のズレはサーバーの時計で直す）。
 // スマホとパソコンで見た目を変える：スマホは下にナビゲーション、パソコン（画面が広いとき）は
 // 左にナビゲーション・右にトレンドの列を出す（components/DesktopSidebars.tsx）。
 
@@ -49,13 +53,17 @@ import {
   type Trend,
 } from "@/components/timelineFillers";
 import { useGame } from "@/context/GameContext";
+import { fetchRoomBattle, getBattleRoomCode, getWatchRoomCode, sendThreadOpenedAt, shareBattleToRoom } from "@/lib/roomClient";
+import { FIRST_TURN_DELAY_MS, TURN_INTERVAL_MS, turnDueAt } from "@/lib/sharedBattle";
 import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } from "@/lib/players";
 import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
 import { agoLabel, isSameBattle, type PastBattle } from "@/lib/pastBattles";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
-const TURN_INTERVAL_MS = 2500; // 次の発言を出すまでの時間
+const WATCH_POLL_MS = 1000; // スマホが、PC がスレッドを開いたかを見に行く間隔
+/** いまの時刻。画面を押したときの処理（go）から使う（描画中には呼ばない） */
+const clockNow = () => Date.now();
 const HANDLES = PLAYER_HANDLES; // 分身の @ID（プレイヤー1〜4。lib/players.ts）
 const SPECTATORS_PER_POST = 3; // 投稿の詳細に出す観客のコメントの数
 const GROW_MS = 12000; // 投稿してから、いいね等が伸びきるまでの時間
@@ -202,7 +210,11 @@ export default function BattlePage() {
   const [view, setView] = useState<View>({ name: "home" }); // いま表示している画面
   const [homeTab, setHomeTab] = useState<HomeTab>("recommend"); // ホームのタブ
   const [startedAt, setStartedAt] = useState<number | null>(null); // バトルを受け取った時刻（投稿時刻の表示用）
-  const [threadOpened, setThreadOpened] = useState(false); // スレッドを一度でも開いたか（開くまではレスを増やさない）
+  // スレッドが開かれた時刻（この端末の時計）。開くまではレスを増やさず、開いたらここから TURN_INTERVAL_MS ごとに出す。
+  // PC は自分が開いた時刻、スマホは PC が開いた時刻
+  const [threadAt, setThreadAt] = useState<number | null>(null);
+  const [serverOffset, setServerOffset] = useState<number | null>(null); // PC：この端末とサーバーの時計の差（レスバを部屋に送れたら入る）
+  const announced = useRef(false); // PC：スレッドを開いた時刻を、部屋に送ったか
   const [appearedAt, setAppearedAt] = useState<number[]>([]); // 各発言が画面に出た時刻（いいね等を伸ばすのに使う）
   const [now, setNow] = useState(0); // いまの時刻（TICK_MS ごとに更新）
   const [seenNotifs, setSeenNotifs] = useState(0); // 通知画面で見た通知の数（これより多い分が青い丸の数）
@@ -227,6 +239,9 @@ export default function BattlePage() {
       if (!res.ok) throw new Error(data.error ?? "エラーが発生しました");
       setStartedAt(Date.now());
       setBattle(data as Battle);
+      // 部屋のスマホにも同じレスバを見せる（送れなくても、PC の画面はそのまま進める）
+      const roomCode = getBattleRoomCode();
+      if (roomCode) shareBattleToRoom(roomCode, { opening, battle: data as Battle }).then(setServerOffset, () => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "エラーが発生しました");
     }
@@ -239,6 +254,7 @@ export default function BattlePage() {
       return;
     }
     if (!opening) return; // 最初のつぶやきを打つまでは作らない（打つ画面を出す）
+    if (getWatchRoomCode()) return; // スマホ（PC から届いたレスバを見ている）では作らない
     // まだバトルがない、または前の設定（レスが少ないとき）に作ったバトルが残っていたら、作り直す
     if ((!battle || battle.turns.length < ROUNDS * 2) && !requested.current) {
       requested.current = true; // 二重に呼ばないようにする
@@ -246,21 +262,60 @@ export default function BattlePage() {
     }
   }, [loaded, avatars, opening, battle, fetchBattle, router]);
 
-  // 発言を1つずつ表示（最初のつぶやきだけ出して、スレッドが開かれるまでは続きを出さない）
+  // 発言を1つずつ表示（最初のつぶやきだけ出して、スレッドが開かれるまでは続きを出さない）。
+  // 2つ目からは、スレッドが開かれた時刻から決まった時刻に出す。途中から見始めたときは、出ているはずの発言をまとめて出す
   useEffect(() => {
     if (!battle || shown >= battle.turns.length) return;
-    if (shown >= 1 && !threadOpened) return;
-    const timer = setTimeout(
-      () => {
-        const t = Date.now();
-        setAppearedAt((a) => [...a, t]);
-        setNow(t);
-        setShown((n) => n + 1);
-      },
-      shown === 0 ? 500 : TURN_INTERVAL_MS,
-    );
+    const count = battle.turns.length;
+    const firstDelay = getWatchRoomCode() ? 0 : FIRST_TURN_DELAY_MS; // スマホは、届いたらすぐ1レス目を出す
+    const due = shown === 0 ? Date.now() + firstDelay : turnDueAt(shown, threadAt);
+    if (due === null) return;
+    const timer = setTimeout(() => {
+      const t = Date.now();
+      const times = [shown === 0 ? t : due]; // 各発言が出た時刻（いいね等の伸び方を、PC とスマホでそろえる）
+      for (let n = shown + 1; n < count; n++) {
+        const next = turnDueAt(n, threadAt);
+        if (next === null || next > t) break;
+        times.push(next);
+      }
+      setAppearedAt((a) => [...a, ...times]);
+      setNow(t);
+      setShown(shown + times.length);
+    }, Math.max(0, due - Date.now()));
     return () => clearTimeout(timer);
-  }, [battle, shown, threadOpened]);
+  }, [battle, shown, threadAt]);
+
+  // スマホ：PC がスレッドを開いた時刻を、1秒ごとに見に行く（わかったら止める）
+  useEffect(() => {
+    const code = getWatchRoomCode();
+    if (!code || threadAt !== null) return;
+    const timer = setInterval(() => {
+      fetchRoomBattle(code)
+        .then((watched) => {
+          if (watched?.threadAt != null) setThreadAt(watched.threadAt);
+        })
+        .catch(() => {}); // 一時的な通信エラーは無視して、次の回でやり直す
+    }, WATCH_POLL_MS);
+    return () => clearInterval(timer);
+  }, [threadAt]);
+
+  // PC：スレッドを開いたら、その時刻（サーバーの時計に直したもの）を部屋に送る（スマホがこれに合わせる）。
+  // レスバを部屋に送れたあとで送る（送れていなければ、スマホにはレスバ自体が届いていない）。送れなかったら3回までやり直す
+  useEffect(() => {
+    const code = getBattleRoomCode();
+    if (threadAt === null || serverOffset === null || !code || getWatchRoomCode() || announced.current) return;
+    announced.current = true;
+    (async () => {
+      for (let i = 0; i < 3; i++) {
+        try {
+          await sendThreadOpenedAt(code, threadAt + serverOffset);
+          return;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      }
+    })();
+  }, [threadAt, serverOffset]);
 
   // いいね等を伸ばすため、少しずつ時刻を進める（最後の発言が伸びきったら止める）
   const lastAppeared = appearedAt.at(-1);
@@ -283,7 +338,10 @@ export default function BattlePage() {
 
   /** 画面を切り替えて、いちばん上から見せる */
   const go = (next: View) => {
-    if (next.name === "thread" || next.name === "post") setThreadOpened(true);
+    // スレッドを初めて開いたら、そこからレスが増え始める（スマホは自分では決めず、PC が開いた時刻に合わせる）
+    if ((next.name === "thread" || next.name === "post") && threadAt === null && !getWatchRoomCode()) {
+      setThreadAt(clockNow());
+    }
     // 通知画面を開いた・閉じたときは、そこまでの通知を「見た」ことにする（青い丸が消える）
     if (next.name === "notifications" || view.name === "notifications") setSeenNotifs(notifCount);
     setView(next);
