@@ -8,6 +8,8 @@
 // 5. 「掲示板を見る」で、AIの掲示板（/thread）を別のタブで開く（待機画面はそのまま残る。タブを閉じれば戻れる）
 // 6. 参加用の QR の下に、小さく「見るだけの人」用の QR も出す（/watch。診断はせずに見て、終わったあとの投票に参加できる）。
 //    入口を分けておくと、見るだけの人が間違えて診断に進み、席を取ってしまうことがない
+// スマホで開いたときは、待機画面（部屋も作らない）の代わりに「PC で開くと診断できる」という案内と、
+// 掲示板へのボタンを出す（components/HostPhoneNotice.tsx）。スマホかどうかは、指で操作する小さい画面かで決める。
 //
 // この画面だけは PC の横長の画面が前提（ほかの画面はスマホ縦）。
 // 会場のスクリーンに映すので、スクロールなしで1画面に収める。
@@ -22,10 +24,11 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import QrCode from "@/components/QrCode";
+import HostPhoneNotice from "@/components/HostPhoneNotice";
 import { useGame } from "@/context/GameContext";
 import { callPastPerson, createRoom, fetchPastPeople, fetchRoom, removePastPerson, setBattleRoomCode, startRoom } from "@/lib/roomClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, type AxisKey } from "@/lib/diagnosis";
@@ -69,7 +72,28 @@ const SLOT_STYLES = [
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "エラーが発生しました");
 
+// スマホかどうか：指で操作する画面で、縦か横のどちらかが 600px より短い（スマホは横向きでも縦が短い。タブレットや PC は含めない）
+const PHONE_QUERY = "(pointer: coarse) and ((max-width: 599px) or (max-height: 599px))";
+const subscribePhone = (onChange: () => void) => {
+  const mq = window.matchMedia(PHONE_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+};
+
 export default function HostPage() {
+  // サーバーで作るときは、どちらかわからないので何も出さない（null）。ブラウザで決まってから出す
+  const isPhone = useSyncExternalStore(
+    subscribePhone,
+    () => window.matchMedia(PHONE_QUERY).matches,
+    () => null,
+  );
+  if (isPhone === null) return null;
+  // スマホでは部屋を作らない（HostScreen を出さない）。ここに来るのはブラウザの中だけなので、window をそのまま使える
+  return isPhone ? <HostPhoneNotice url={`${window.location.origin}/host`} /> : <HostScreen />;
+}
+
+/** PC の待機画面（会場の画面）。開くと部屋を作る */
+function HostScreen() {
   const router = useRouter();
   const { setAvatars, setBattle, setOpening } = useGame();
   const [room, setRoom] = useState<Room | null>(null);
