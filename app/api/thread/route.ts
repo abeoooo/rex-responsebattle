@@ -10,6 +10,7 @@
 //   ・Claude には、スレッドのタイトルと最初のレス（過疎なら1〜3件、それ以外は最大20件）をまとめて JSON で作らせる
 //   ・人気のスレッドは、作ってあるレスを出し切りそうになったら、続きのレスを20件ずつ作って足していく
 //   ・JSON がおかしかったら1回だけやり直す。1日に AI を呼ぶ回数にも上限がある（MAX_AI_CALLS_PER_DAY）
+//   ・人が集まるスレッドほど、住人どうしのレスバ（言い争い）を入れてもらう確率が上がる（lib/threadRules.ts の pickQuarrel）
 // - スレッドごとに、今まで遊んだ人の分身（常連。lib/regularRules.ts）を何人か選んで、住人に加える
 //   ・遊んだ人が増えるほど、1つのスレッドに来る常連が増え、常連が多いスレッドほど盛り上がりやすい
 //   ・名前は「（Discord の名前）の分身」（ゲストは「理屈屋の分身」など）。ログインしている人には、自分の分身の ID を返す（「（あなた）」の印）
@@ -65,6 +66,7 @@ import {
   buildThreadPrompt,
   parseGeneratedThread,
   parseMorePosts,
+  pickQuarrel,
   pickTopic,
   type GeneratedThread,
   type ThreadPlan,
@@ -162,12 +164,17 @@ async function createThread(existingTitles: string[]): Promise<void> {
     // 先に id を決めると、人気度（過疎〜祭り）・最終的なレスの数・板が決まる（常連が多いほど盛り上がりやすい）。
     // スレの型とお題のヒントはランダムに選ぶ（似たようなスレばかりにならないように）
     const id = crypto.randomUUID();
+    const count = Math.min(targetPostCount(id, regulars.length), POSTS_PER_BATCH);
+    const mood = popularityOf(id, regulars.length);
+    const topic = pickTopic();
     const plan: ThreadPlan = {
-      count: Math.min(targetPostCount(id, regulars.length), POSTS_PER_BATCH),
-      mood: popularityOf(id, regulars.length),
+      count,
+      mood,
       board: BOARDS[boardOf(id)],
       starter,
-      ...pickTopic(),
+      ...topic,
+      // 人が集まるスレほど、住人どうしのレスバ（言い争い）が起きやすい
+      quarrel: pickQuarrel(mood, count, topic.kind),
     };
     const generated =
       process.env.USE_MOCK === "true" ? await mockThread(request, plan) : await generateWithRetry(() => callClaude(request, plan));
@@ -193,7 +200,7 @@ async function continueThread(thread: SharedThread, options: { revive?: boolean 
     const more =
       process.env.USE_MOCK === "true"
         ? await mockMorePosts(residents, count)
-        : await generateWithRetry(() => callClaudeForMore(thread, residents, count, mood, idleMinutes));
+        : await generateWithRetry(() => callClaudeForMore(thread, residents, count, mood, idleMinutes, pickQuarrel(mood, count)));
     await appendPosts(thread, more);
   } catch (e) {
     console.error("[api/thread] スレッドの続きを作れませんでした:", e);
@@ -286,8 +293,11 @@ async function callClaudeForMore(
   count: number,
   mood: ThreadPlan["mood"],
   idleMinutes?: number,
+  quarrel = false,
 ): Promise<ThreadPost[]> {
-  const prompt = buildContinuePrompt(residents, thread.title, thread.posts, count, mood, BOARDS[boardOf(thread.id)].label, idleMinutes);
+  const prompt = buildContinuePrompt(
+    residents, thread.title, thread.posts, count, mood, BOARDS[boardOf(thread.id)].label, idleMinutes, quarrel,
+  );
   const raw = await askClaude(prompt, MORE_POSTS_SCHEMA);
   return parseMorePosts(raw, residents.length, thread.posts.length + 1, count);
 }

@@ -2,6 +2,7 @@
 // lib/threadRules.ts（AI の掲示板で、AI にスレッドを立ててもらうときのルール）のテスト。
 // 画面から届くリクエストのチェックと、AI の返事のチェック・手直しが正しく動くかを確かめる。
 // あわせて、data/thread.ts のダミーのスレッドが、AI の返事と同じチェックを通るかも確かめる。
+// スレの中のレスバ（住人どうしの言い争い）を起こすかどうかの決め方と、指示文への入り方も確かめる。
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -18,7 +19,9 @@ import {
   parseGeneratedThread,
   parseMorePosts,
   parseThreadRequest,
+  pickQuarrel,
   pickTopic,
+  QUARREL_MIN_POSTS,
   THREAD_KINDS,
   TOPIC_SEEDS,
 } from "../lib/threadRules.ts";
@@ -173,4 +176,27 @@ test("AI の返事：自分やまだ無い番号を指す「>>」は消す（AI 
     parseGeneratedThread(reply, 2).posts.map((p) => p.text),
     ["スレ立てたよ", ">>1\nおつ", "ありがと"],
   );
+});
+
+test("レスバ：過疎スレとレスが少ないときは起こさず、議論・論争の型なら必ず起こす", () => {
+  const always = () => 0; // いちばん起きやすいくじ
+  const never = () => 0.999; // いちばん起きにくいくじ
+  assert.equal(pickQuarrel("dead", 20, undefined, always), false, "過疎スレは言い争う相手がいない");
+  assert.equal(pickQuarrel("hot", QUARREL_MIN_POSTS - 1, undefined, always), false, "レスが少ないと往復できない");
+  assert.equal(pickQuarrel("normal", 12, THREAD_KINDS.find((k) => k.startsWith("論争")), never), true);
+  assert.equal(pickQuarrel("normal", 12, THREAD_KINDS.find((k) => k.startsWith("議論")), never), true);
+  assert.equal(pickQuarrel("hot", 12, "質問", always), true);
+  assert.equal(pickQuarrel("hot", 12, "質問", never), false);
+  // 人が集まるスレほど起きやすい
+  assert.equal(pickQuarrel("normal", 12, "質問", () => 0.5), false);
+  assert.equal(pickQuarrel("hot", 12, "質問", () => 0.5), true);
+});
+
+test("レスバ：起こすときだけ、新しいスレと続きの指示文にレスバの注文が入る", () => {
+  const req = { residents, existingTitles: [] };
+  assert.match(buildThreadPrompt(req, { count: 12, mood: "hot", quarrel: true }), /レスバ：/);
+  assert.doesNotMatch(buildThreadPrompt(req, { count: 12, mood: "hot" }), /レスバ：/);
+  const posts = [{ author: 0, text: "スレ立て" }];
+  assert.match(buildContinuePrompt(residents, "スレ", posts, 10, "hot", "雑談", undefined, true), /レスバ：/);
+  assert.doesNotMatch(buildContinuePrompt(residents, "スレ", posts, 10, "hot"), /レスバ：/);
 });
