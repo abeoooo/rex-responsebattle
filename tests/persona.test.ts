@@ -5,8 +5,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  MAX_GUILD_NAMES,
-  MAX_GUILD_NAME_LENGTH,
   MAX_INTERESTS,
   MAX_PERSONA_TEXT_LENGTH,
   MAX_VIBE_LENGTH,
@@ -17,31 +15,9 @@ import {
   parsePersona,
   personaForBattle,
   personaToText,
-  toGuildNames,
 } from "../lib/persona.ts";
 import { MELEE_SYSTEM_PROMPT, SYSTEM_PROMPT, buildUserPrompt } from "../lib/prompt.ts";
 import { makeAvatar } from "./helpers.ts";
-
-test("サーバーの一覧：名前だけを取り出す（ID・アイコン・権限は使わない）", () => {
-  const guilds = [
-    { id: "111", name: "ゲーム部", icon: "abc", owner: true, permissions: "2147483647" },
-    { id: "222", name: "  Web 開発\nもくもく会  " },
-  ];
-  assert.deepEqual(toGuildNames(guilds), ["ゲーム部", "Web 開発 もくもく会"]);
-});
-
-test("サーバーの一覧：形がおかしいものは捨てる", () => {
-  assert.deepEqual(toGuildNames(null), []);
-  assert.deepEqual(toGuildNames({ name: "x" }), []);
-  assert.deepEqual(toGuildNames([null, 1, "x", {}, { name: 5 }, { name: "   " }, { name: "のこる" }]), ["のこる"]);
-});
-
-test("サーバーの一覧：数と長さに上限がある。かぎかっこは外す", () => {
-  const many = Array.from({ length: MAX_GUILD_NAMES + 30 }, (_, i) => ({ name: `サーバー${i}` }));
-  assert.equal(toGuildNames(many).length, MAX_GUILD_NAMES);
-  assert.equal(toGuildNames([{ name: "あ".repeat(200) }])[0].length, MAX_GUILD_NAME_LENGTH);
-  assert.deepEqual(toGuildNames([{ name: "「最強」の部屋" }]), ["最強の部屋"]);
-});
 
 test("アイコンの画像：Discord の画像置き場にあるものだけを AI に見せる", () => {
   const custom = "https://cdn.discordapp.com/avatars/123/abcdef.png?size=128";
@@ -51,15 +27,13 @@ test("アイコンの画像：Discord の画像置き場にあるものだけを
   assert.equal(iconUrlForVision(""), null);
 });
 
-test("AI に渡す材料の文章：プロフィール・サーバー名・アイコンの有無が入る", () => {
-  const text = buildPersonaPrompt("- 表示名：たろう", ["ゲーム部", "もくもく会"], true);
+test("AI に渡す材料の文章：プロフィールとアイコンの有無が入る（サーバーの一覧はもう使わない）", () => {
+  const text = buildPersonaPrompt("- 表示名：たろう", true);
   assert.match(text, /- 表示名：たろう/);
-  assert.match(text, /- 「ゲーム部」/);
-  assert.match(text, /- 「もくもく会」/);
   assert.match(text, /アイコンの画像を付けています/);
+  assert.doesNotMatch(text, /サーバー/);
 
-  const none = buildPersonaPrompt("- 表示名：たろう", [], false);
-  assert.match(none, /サーバー：分からない/);
+  const none = buildPersonaPrompt("- 表示名：たろう", false);
   assert.match(none, /アイコンの画像はありません/);
 });
 

@@ -58,9 +58,9 @@ export async function fetchIconImage(hints: ProfileHints, iconUrl: string): Prom
 }
 
 /** Claude を1回呼んで、人物メモを作らせる。icon を渡すと、アイコンの画像も見せる */
-async function callClaude(hints: ProfileHints, guildNames: string[], icon: IconImage | null): Promise<Persona | null> {
+async function callClaude(hints: ProfileHints, icon: IconImage | null): Promise<Persona | null> {
   const client = new Anthropic({ timeout: TIMEOUT_MS, maxRetries: 1 }); // APIキーは環境変数 ANTHROPIC_API_KEY から自動で読む
-  const prompt = buildPersonaPrompt(hintsToText(hints), guildNames, icon !== null);
+  const prompt = buildPersonaPrompt(hintsToText(hints), icon !== null);
   const content: Anthropic.ContentBlockParam[] = [];
   if (icon) content.push({ type: "image", source: { type: "base64", media_type: icon.mediaType, data: icon.data } });
   content.push({ type: "text", text: prompt });
@@ -88,14 +88,14 @@ async function callClaude(hints: ProfileHints, guildNames: string[], icon: IconI
  * 材料から人物メモを作る。作れなければ null。
  * アイコンの画像を AI が読めなかったとき（画像がこわれている など）は、画像なしでやり直す。
  */
-export async function generatePersona(hints: ProfileHints, guildNames: string[], icon: IconImage | null): Promise<Persona | null> {
+export async function generatePersona(hints: ProfileHints, icon: IconImage | null): Promise<Persona | null> {
   try {
-    return await callClaude(hints, guildNames, icon);
+    return await callClaude(hints, icon);
   } catch (e) {
     // 画像つきで「リクエストがおかしい」と言われたら、画像が原因のことが多いので、画像なしでもう1回だけ試す
     if (icon && e instanceof Anthropic.BadRequestError) {
       console.warn("[persona] アイコンの画像を使えなかったので、画像なしでやり直します:", e.message);
-      return await callClaude(hints, guildNames, null);
+      return await callClaude(hints, null);
     }
     throw e;
   }
@@ -105,10 +105,10 @@ export async function generatePersona(hints: ProfileHints, guildNames: string[],
  * 人物メモを作って、データベースに保存する。失敗しても例外は投げない。
  * ログインの返事を待たせないように、返事を返したあとの裏の処理として呼ぶ（app/api/auth/discord/callback）。
  */
-export async function generateAndSavePersona(discordId: string, hints: ProfileHints, guildNames: string[], iconUrl: string): Promise<void> {
+export async function generateAndSavePersona(discordId: string, hints: ProfileHints, iconUrl: string): Promise<void> {
   if (!canGeneratePersona()) return;
   try {
-    const persona = await generatePersona(hints, guildNames, await fetchIconImage(hints, iconUrl));
+    const persona = await generatePersona(hints, await fetchIconImage(hints, iconUrl));
     if (persona) await savePersona(discordId, personaToText(persona));
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) {

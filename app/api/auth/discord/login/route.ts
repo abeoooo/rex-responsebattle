@@ -9,7 +9,6 @@
 import { NextResponse } from "next/server";
 import { safeNextPath, signOAuthState } from "@/lib/authRules";
 import { callbackUrl, getAuthConfig } from "@/lib/authServer";
-import { canGeneratePersona } from "@/lib/personaServer";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -23,10 +22,9 @@ export async function GET(req: Request) {
   const authorizeUrl = new URL("https://discord.com/oauth2/authorize");
   authorizeUrl.searchParams.set("response_type", "code");
   authorizeUrl.searchParams.set("client_id", config.clientId);
-  // identify … 名前・アイコンなどのプロフィール / connections … 連携しているサービスの一覧 / guilds … 入っているサーバーの一覧
-  // （connections と guilds は、その人らしさを推測する材料にする。サーバーは名前だけを使い、保存はしない）
-  // guilds は、人物メモを作れる設定のときだけ頼む（使わない許可は求めない）。メールアドレスは頼まない
-  authorizeUrl.searchParams.set("scope", canGeneratePersona() ? "identify connections guilds" : "identify connections");
+  // 頼む許可は identify（名前・アイコンなどのプロフィール）だけ。
+  // 連携サービスの一覧（connections）・入っているサーバーの一覧（guilds）・メールアドレスは頼まない（必要な分だけにする）
+  authorizeUrl.searchParams.set("scope", "identify");
   authorizeUrl.searchParams.set("redirect_uri", callbackUrl(req));
   authorizeUrl.searchParams.set("state", await signOAuthState(next, config.clientSecret));
   authorizeUrl.searchParams.set("prompt", "none"); // 前に許可した人は、許可の画面を飛ばす（アプリ用のリンクでは consent に変える）
