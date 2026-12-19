@@ -2,6 +2,7 @@
 // lib/prompt.ts（AI への指示文）が、人数に合った中身になっているかを確かめるテスト。
 // 指示文に入っていない分身は、レスバに出てこなくなるので、全員が入っていることを確かめる。
 // 思想を強くするための「信念」「折れ方」と、主張を曲げないルールが入っていることも確かめる。
+// 感情的な、どろどろした言い合いにするルールと、それでも禁止していることが入っていることも確かめる。
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -80,4 +81,15 @@ test("指示文：診断の結果（profile）が無い分身でも、信念を�
   const old = { ...makeAvatar(), profile: undefined } as unknown as Avatar;
   const prompt = buildUserPrompt([old, makeAvatar()], "お題");
   assert.equal(prompt.match(/信念: /g)?.length, 1);
+});
+
+test("指示文：だんだん感情的になる泥沼のルールがあり、それでも差別や脅しは禁止している（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
+    assert.match(prompt, /だんだん感情的になる/);
+    assert.match(prompt, /冷静な討論にしない/);
+    assert.match(prompt, /被害者になる/);
+    assert.match(prompt, /前の発言を引っ張り出す/);
+    assert.match(prompt, /差別・容姿や生まれへの悪口・下品な表現・脅し・実在の人物への攻撃は禁止/);
+    assert.doesNotMatch(prompt, /悪口は軽いノリにとどめ/);
+  }
 });
