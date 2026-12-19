@@ -12,6 +12,7 @@ import type { MouseEvent } from "react";
 
 import PostActions from "@/components/PostActions";
 import UserIcon from "@/components/UserIcon";
+import { PostMenuButton, fillerCounts, simpleCounts } from "@/components/PostMenu";
 import type { AdPost, FillerPost as FillerPostData } from "@/components/timelineFillers";
 
 /** アイコン・名前を押したとき、投稿全体の動きは止めてプロフィールを開く */
@@ -50,6 +51,7 @@ export function FillerPost({
   postId,
   iconColor,
   iconImage,
+  onOpen,
 }: {
   post: FillerPostData;
   time: string;
@@ -57,9 +59,10 @@ export function FillerPost({
   postId?: string;
   iconColor?: string; // アイコンの背景色など（レスバの2人の赤・青に使う。省略すると灰色）
   iconImage?: string; // Discord のアイコンの URL
+  onOpen?: () => void; // 押したとき（投稿の詳細を開く）
 }) {
   return (
-    <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
+    <article onClick={onOpen} className={`flex gap-3 border-b border-[#2f3336] px-4 py-3 ${onOpen ? "cursor-pointer active:bg-[#080808]" : ""}`}>
       <EmojiIcon icon={post.icon} handle={post.handle} onProfile={onProfile} color={iconColor} image={iconImage} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-[15px]">
@@ -69,11 +72,11 @@ export function FillerPost({
           <span className="truncate text-[#71767b]">
             {post.handle} · {time}
           </span>
-          <span className="ml-auto shrink-0 text-[#71767b]">⋯</span>
+          <PostMenuButton meta={postId ? { postId, name: post.name, handle: post.handle, icon: post.icon, text: post.text, time, counts: fillerCounts(post.likes, postId) } : undefined} />
         </p>
         <p className="mt-0.5 whitespace-pre-wrap text-[15px] leading-snug text-[#e7e9ea]">{post.text}</p>
         {post.video && <VideoCard {...post.video} />}
-        <PostActions replies={Math.round(post.likes / 40)} reposts={Math.round(post.likes / 9)} likes={post.likes} views={post.likes * 23} postId={postId} />
+        <PostActions {...fillerCounts(post.likes, postId ?? "")} postId={postId} />
       </div>
     </article>
   );
@@ -162,6 +165,7 @@ export function SimplePost({
   onProfile,
   postId,
   iconImage,
+  onOpen,
 }: {
   name: string;
   handle: string;
@@ -174,9 +178,10 @@ export function SimplePost({
   onProfile?: () => void; // アイコン・名前を押したとき（プロフィールを開く）
   postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
   iconImage?: string; // Discord のアイコンの URL
+  onOpen?: () => void; // 押したとき（投稿の詳細を開く）
 }) {
   return (
-    <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
+    <article onClick={onOpen} className={`flex gap-3 border-b border-[#2f3336] px-4 py-3 ${onOpen ? "cursor-pointer active:bg-[#080808]" : ""}`}>
       <EmojiIcon icon={icon} handle={handle} onProfile={onProfile} image={iconImage} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-[15px] leading-5">
@@ -192,7 +197,7 @@ export function SimplePost({
           <span className="truncate text-[#71767b]">
             {handle} · {time}
           </span>
-          <span className="ml-auto shrink-0 text-[#71767b]">⋯</span>
+          <PostMenuButton meta={postId ? { postId, name, handle, icon, text, time, counts: simpleCounts(likes, postId) } : undefined} />
         </p>
         {replyTo && (
           <p className="text-[15px] leading-5 text-[#71767b]">
@@ -200,7 +205,7 @@ export function SimplePost({
           </p>
         )}
         <p className="mt-0.5 text-[15px] leading-5 text-[#e7e9ea]">{text}</p>
-        <PostActions replies={0} reposts={Math.round(likes / 9)} likes={likes} views={likes * 23 + 15} postId={postId} />
+        <PostActions {...simpleCounts(likes, postId ?? "")} postId={postId} />
       </div>
     </article>
   );

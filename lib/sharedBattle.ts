@@ -20,7 +20,7 @@ export type SharedBattle = {
 };
 
 /** 次の発言を出すまでの時間 */
-export const TURN_INTERVAL_MS = 2500;
+export const TURN_INTERVAL_MS = 3500;
 /** レスバを受け取ってから、最初の発言（1レス目）を出すまでの時間（PC） */
 export const FIRST_TURN_DELAY_MS = 500;
 /** スレッドを開いた時刻として受け取る範囲（サーバーの時計の前後1分）。外れていたらサーバーの今の時刻にする */
