@@ -88,7 +88,10 @@ const lineKeyOf = (text: string): string | undefined =>
 export const repliesOfPost = (p: Pick<PostMeta, "postId" | "handle" | "topic" | "text" | "counts">): SpectatorReply[] => {
   const n = p.counts.replies;
   const h = hashOf(p.postId);
-  const authored = repliesFor(p.handle);
+  // その人の決まった投稿（FILLER_POSTS・観客）と本文が同じときだけ、その人の決まった返信を使う。
+  // 同じ人でも、トレンドの検索結果の投稿（別の本文）には使わない
+  const ownText = FILLER_POSTS.find((f) => f.handle === p.handle)?.text ?? SPECTATOR_REPLIES.find((s) => s.handle === p.handle)?.text;
+  const authored = ownText === p.text ? repliesFor(p.handle) : [];
   const lineKey = p.topic ? lineKeyOf(p.text) : undefined;
   // プロフィールの投稿は、その投稿の本文に決めた返信（PROFILE_REPLIES）
   const profile = PROFILE_REPLIES[p.text];
