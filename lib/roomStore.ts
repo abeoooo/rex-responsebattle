@@ -8,10 +8,12 @@
 //                  待機画面から呼んだ「前に診断した人」も、ここに入る（past = 1。前の結果の写し）
 //   entries      … 入口を通って、診断を始めた人（待機画面に「診断中」と出すため）
 //   profiles     … Discord でログインした人の、性格を推測する材料と、人物メモ（読み書きは lib/profileStore.ts）
+//   room_battles … PC が作ったレスバと、PC がスレッドを開いた時刻（スマホにも同じタイミングで見せるため。lib/sharedBattle.ts）
 // ※ 前に使っていた settings の表と、rooms の invite_url の列がデータベースに残っているが、いまは使っていない
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Avatar } from "@/types";
+import type { SharedBattle } from "@/lib/sharedBattle";
 import {
   MAX_PLAYERS,
   MIN_PLAYERS_TO_START,
@@ -80,6 +82,14 @@ export async function getDb(): Promise<D1> {
           updated_at INTEGER NOT NULL
         )`,
       ),
+      db.prepare(
+        `CREATE TABLE IF NOT EXISTS room_battles (
+          room_code TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          saved_at INTEGER NOT NULL,
+          thread_at INTEGER
+        )`,
+      ),
     ]);
 
     // あとから足した列。前に作った表には無いので、無いときだけ足す
@@ -99,6 +109,11 @@ export async function getDb(): Promise<D1> {
     const profileHas = (name: string) => profileColumns.some((column) => column.name === name);
     if (!profileHas("persona")) await db.prepare(`ALTER TABLE profiles ADD COLUMN persona TEXT`).run();
     if (!profileHas("persona_at")) await db.prepare(`ALTER TABLE profiles ADD COLUMN persona_at INTEGER`).run();
+
+    // room_battles の表に、あとから足した列
+    //   thread_at … PC がスレッドを開いた時刻（サーバーの時計）。スマホはここから発言を出す
+    const { results: battleColumns } = await db.prepare(`SELECT name FROM pragma_table_info('room_battles')`).all<{ name: string }>();
+    if (!battleColumns.some((column) => column.name === "thread_at")) await db.prepare(`ALTER TABLE room_battles ADD COLUMN thread_at INTEGER`).run();
 
     schemaReady = true;
   }
@@ -381,4 +396,40 @@ export async function startRoom(code: string): Promise<{ ok: true; room: Room } 
   if (!room) return { ok: false, reason: "not_found" };
   if (room.status !== "started") return { ok: false, reason: "not_enough" };
   return { ok: true, room };
+}
+
+/**
+ * PC が作ったレスバを、部屋に保存する（スマホにも同じレスバを見せるため）。
+ * 始まった部屋にだけ保存できる。作り直したときは、新しいほうで上書きする。保存できたら true
+ */
+export async function saveRoomBattle(code: string, shared: SharedBattle): Promise<boolean> {
+  const db = await getDb();
+  const result = await db
+    .prepare(
+      `INSERT OR REPLACE INTO room_battles (room_code, data, saved_at)
+       SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM rooms WHERE code = ? AND status = 'started')`,
+    )
+    .bind(code, JSON.stringify(shared), Date.now(), code)
+    .run();
+  return result.meta.changes >= 1;
+}
+
+/** 部屋に保存されたレスバと、PC がスレッドを開いた時刻（まだなら null）を読み出す。レスバがまだなければ null */
+export async function getRoomBattle(code: string): Promise<{ shared: SharedBattle; threadAt: number | null } | null> {
+  const db = await getDb();
+  const row = await db
+    .prepare(`SELECT data, thread_at FROM room_battles WHERE room_code = ?`)
+    .bind(code)
+    .first<{ data: string; thread_at: number | null }>();
+  return row ? { shared: JSON.parse(row.data) as SharedBattle, threadAt: row.thread_at } : null;
+}
+
+/** PC がスレッドを開いた時刻（サーバーの時計）を覚える。最初の1回だけ（あとから変えると、スマホの進み方がずれる） */
+export async function saveRoomBattleThreadAt(code: string, threadAt: number): Promise<boolean> {
+  const db = await getDb();
+  const result = await db
+    .prepare(`UPDATE room_battles SET thread_at = ? WHERE room_code = ? AND thread_at IS NULL`)
+    .bind(threadAt, code)
+    .run();
+  return result.meta.changes === 1;
 }
