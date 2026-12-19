@@ -1,0 +1,78 @@
+// このファイルは何をするか：
+// 画面（ブラウザ側）から「部屋」を使うための関数を置く。中身は /api/rooms を呼んでいるだけ。
+//
+// スマホ側の使い方（診断が終わったとき）:
+//   import { getJoinedRoomCode, submitAvatarToRoom } from "@/lib/roomClient";
+//
+//   if (getJoinedRoomCode()) {            // QR から来た人だけ、部屋コードが入っている
+//     await submitAvatarToRoom(avatar);   // 自分の分身を部屋に送る → PC の待機画面に出る
+//   }
+//
+// 失敗したとき（満員・もう始まっている など）は、日本語のメッセージ付きのエラーが投げられる:
+//   try { await submitAvatarToRoom(avatar); } catch (e) { alert((e as Error).message); }
+
+import type { Avatar } from "@/types";
+import type { Room } from "@/lib/roomRules";
+
+const ROOM_CODE_KEY = "rex-room-code"; // スマホが参加しようとしている部屋のコード
+const PARTICIPANT_ID_KEY = "rex-participant-id"; // 参加したあとにもらう、自分の番号
+
+/** API を呼んで、失敗したら日本語メッセージ付きのエラーを投げる */
+async function callApi<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, { cache: "no-store", ...init });
+  } catch {
+    throw new Error("通信できませんでした。電波を確認して、もう一度試してください。");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error ?? "エラーが発生しました");
+  return data as T;
+}
+
+// ===== PC（待機画面）が使う =====
+
+/** 新しい部屋を作る */
+export const createRoom = () => callApi<Room>("/api/rooms", { method: "POST" });
+
+/** 部屋の今の状態を取る */
+export const fetchRoom = (code: string) => callApi<Room>(`/api/rooms/${encodeURIComponent(code)}`);
+
+/** バトルを始める（これ以降、新しい人は参加できない） */
+export const startRoom = (code: string) => callApi<Room>(`/api/rooms/${encodeURIComponent(code)}/start`, { method: "POST" });
+
+// ===== スマホが使う =====
+
+/** QR から来たときに覚えた部屋コード。QR から来ていなければ null */
+export function getJoinedRoomCode(): string | null {
+  return sessionStorage.getItem(ROOM_CODE_KEY);
+}
+
+/** 部屋コードを覚える（QR の入口 /join が呼ぶ）。null を渡すと忘れる */
+export function setJoinedRoomCode(code: string | null) {
+  if (code) {
+    sessionStorage.setItem(ROOM_CODE_KEY, code);
+  } else {
+    sessionStorage.removeItem(ROOM_CODE_KEY);
+  }
+  sessionStorage.removeItem(PARTICIPANT_ID_KEY);
+}
+
+/** 部屋に参加済みなら、自分の番号。まだなら null */
+export function getParticipantId(): string | null {
+  return sessionStorage.getItem(PARTICIPANT_ID_KEY);
+}
+
+/** 自分の分身を部屋に送る（= 部屋に参加する）。PC の待機画面に分身が出る */
+export async function submitAvatarToRoom(avatar: Avatar): Promise<void> {
+  const code = getJoinedRoomCode();
+  if (!code) throw new Error("部屋に入っていません。PC の画面の QR コードを読み取ってください。");
+  if (getParticipantId()) return; // もう送ってあるなら、二重に送らない
+
+  const { participantId } = await callApi<{ participantId: string }>(`/api/rooms/${encodeURIComponent(code)}/join`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ avatar }),
+  });
+  sessionStorage.setItem(PARTICIPANT_ID_KEY, participantId);
+}
