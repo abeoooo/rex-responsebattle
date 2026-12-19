@@ -5,11 +5,16 @@
 // - JSONが壊れていたり、安全フィルタで止められたりしたら1回だけリトライする
 // - ダメージと勝敗は LLM ではなく lib/battle.ts で計算する
 // - 環境変数 USE_MOCK=true のときは LLM を呼ばずダミーを返す
+// - できたレスバは、「AIの掲示板」（/thread）にもスレッドとして立てる（名前と Discord のアイコンも出る。lib/battleThread.ts）
+//   見本のバトル（/battle/demo）のように share: false が届いたときは立てない
 // APIキーはサーバー側（このファイル）でだけ使う。ブラウザ側のコードに書かないこと！
 
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextResponse } from "next/server";
 import type { Avatar, Battle, PlayerIndex, Turn } from "@/types";
 import { calcDamage, decideWinner, pickTarget, speakerAt } from "@/lib/battle";
+import { battleToThread } from "@/lib/battleThread";
+import { saveBattleThread } from "@/lib/boardStore";
 import { mockTurns, type RawTurn } from "@/lib/mock";
 import { MAX_FIGHTERS } from "@/lib/players";
 import { ROUNDS, buildUserPrompt, systemPromptFor } from "@/lib/prompt";
@@ -24,11 +29,13 @@ export async function POST(req: Request) {
   // ---- 1. リクエストの中身をチェック ----
   let avatars: Avatar[];
   let opening: string;
+  let share: boolean; // 掲示板にもスレッドとして立てるか
   try {
     const body = await req.json();
     if (!Array.isArray(body?.avatars) || body.avatars.length < 2 || body.avatars.length > MAX_FIGHTERS) throw new Error();
     avatars = body.avatars as Avatar[];
     opening = typeof body?.opening === "string" ? body.opening.trim() : "";
+    share = body?.share !== false;
   } catch {
     return NextResponse.json({ error: `avatars（2〜${MAX_FIGHTERS}体の分身）を送ってください` }, { status: 400 });
   }
@@ -58,7 +65,23 @@ export async function POST(req: Request) {
     damage: calcDamage(t.scores, avatars[t.speaker], avatars[t.target]),
   }));
   const battle: Battle = { avatars, turns, winner: decideWinner(turns, avatars.length) };
+
+  // ---- 4. 掲示板にもスレッドとして立てる（返事を返したあとに裏で。失敗してもレスバはそのまま返す）----
+  if (share) {
+    runInBackground(
+      saveBattleThread(battleToThread(battle, opening)).catch((e) => console.error("[api/battle] 掲示板に立てられませんでした:", e)),
+    );
+  }
   return NextResponse.json(battle);
+}
+
+/** 返事を返したあとも続けたい処理を、サーバーに預ける（預けられない環境では、そのまま裏で動かす） */
+function runInBackground(task: Promise<void>): void {
+  try {
+    getCloudflareContext().ctx.waitUntil(task);
+  } catch {
+    void task; // 例外は task の中で受け止めてあるので、ここでは何もしない
+  }
 }
 
 /** LLM を呼び、JSONが壊れていたら1回だけやり直す */

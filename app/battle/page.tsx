@@ -223,7 +223,8 @@ export default function BattlePage() {
       const res = await fetch("/api/battle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatars, opening }),
+        // share … 掲示板（/thread）にもスレッドとして立てるか。見本のバトル（/battle/demo から来たとき）は立てない
+        body: JSON.stringify({ avatars, opening, share: !new URLSearchParams(window.location.search).has("demo") }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "エラーが発生しました");

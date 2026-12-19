@@ -7,10 +7,13 @@
 // 画面（app/thread/page.tsx）と API（app/api/thread/route.ts）の両方から使う。
 // データベースや画面に頼らないので、単体テスト（tests/boardRules.test.ts）もできる。
 
-import type { ThreadData } from "@/data/thread";
+import type { Resident, ThreadData } from "@/data/thread";
 
-/** 全員で共有するスレッド。createdAt はスレッドが立った時刻（ミリ秒） */
-export type SharedThread = ThreadData & { createdAt: number };
+/**
+ * 全員で共有するスレッド。createdAt はスレッドが立った時刻（ミリ秒）。
+ * residents … そのスレッドだけの住人（レスバのスレッドなら、レスバに出た人たち）。無ければ板の住人（data/thread.ts）
+ */
+export type SharedThread = ThreadData & { createdAt: number; residents?: Resident[] };
 
 /** API（GET /api/thread）が返すもの。now はサーバーの時刻（画面の時計がずれていても、そろえられるように） */
 export type BoardResponse = { now: number; threads: SharedThread[] };

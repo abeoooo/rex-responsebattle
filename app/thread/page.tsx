@@ -10,6 +10,8 @@
 //   新しいスレッドは、サーバーが AI（Claude）に作ってもらって立てる（USE_MOCK=true のときはダミー）。
 //   レスは、スレッドが立った時刻から計算した時刻になったら1件ずつ見える（lib/boardRules.ts）。
 //   だから、同じ時刻に開いた人には、同じレスが同じ数だけ見える。
+// ※ 本物のレスバが終わると、そのレスバもスレッドとして立つ（「レスバ」の印。名前と Discord のアイコンも出る）。
+//   レスバのスレッドの住人は、レスバに出た人たち（スレッドごとに違う）。勝ち負けや順位は出さない。
 // ※ どの画面からここへ来るか（アプリのどこに置くか）は、あとで決める。
 // ※ 本物の掲示板っぽくするため、広告（data/ads.ts）を出す。YouTube の動画と、会社のサイトへのリンクを交互に出す。
 //   一覧の上に1つ、スレッドのタイトルの下に1つ、レス AD_EVERY 件ごとに1つ、画面の下に固定で1つ（× で閉じられる）。
@@ -44,13 +46,15 @@ type ShownPost = { author: number; text: string; postedAt: Date };
 
 /** 画面に出すスレッド。posts のうち、shown まで書き込まれている */
 type LiveThread = ThreadData & {
+  residents: Resident[]; // このスレッドの住人（レスバのスレッドなら、レスバに出た人たち）
+  isBattle: boolean; // 本物のレスバのスレッドか
   shown: ShownPost[];
   updatedAt: number; // 最後に書き込まれた時刻（一覧の並び順に使う）
   isNew: boolean; // この画面を開いたあとに立ったスレッドで、まだ開いていない
 };
 
 /** サーバーのスレッドを、時刻 now の時点で見えている形にする（まだ立っていないスレッドは出さない） */
-function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Set<string>): LiveThread[] {
+function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Set<string>, boardResidents: Resident[]): LiveThread[] {
   return threads
     .filter((t) => t.createdAt <= now)
     .map((t) => {
@@ -58,7 +62,12 @@ function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Se
       const shown = t.posts
         .map((p, k) => ({ ...p, postedAt: new Date(times[k]) }))
         .filter((p) => p.postedAt.getTime() <= now);
-      return { ...t, shown, updatedAt: lastPostedAt(t, now), isNew: t.createdAt > openedAt && !seen.has(t.id) };
+      return {
+        ...t,
+        residents: t.residents ?? boardResidents,
+        isBattle: t.residents !== undefined,
+        shown,
+        updatedAt: lastPostedAt(t, now), isNew: t.createdAt > openedAt && !seen.has(t.id) };
     });
 }
 
@@ -111,7 +120,7 @@ export default function ThreadPage() {
     return () => clearInterval(timer);
   }, [offset, loaded]);
 
-  const threads = shared && openedAt !== null ? toLive(shared, now, openedAt, seen) : [];
+  const threads = shared && openedAt !== null ? toLive(shared, now, openedAt, seen, residents) : [];
   const openThread = threads.find((t) => t.id === openId) ?? null;
 
   // 見ている人がいま画面のいちばん下あたりにいるか。スクロールするたびに確かめておく
@@ -185,7 +194,6 @@ export default function ThreadPage() {
           {openThread ? (
             <ThreadView
               thread={openThread}
-              residents={residents}
               bottomRef={bottomRef}
               // スレッドごとに広告の始まる位置をずらして、いろいろな広告が出るようにする
               adOffset={1 + threads.indexOf(openThread) * 2}
@@ -194,7 +202,6 @@ export default function ThreadPage() {
             <BoardView
               boardName={board.name}
               threads={threads}
-              residents={residents}
               status={failed ? "failed" : loaded ? "waiting" : "loading"}
               onOpen={open}
             />
@@ -247,11 +254,10 @@ const formatUpdated = (updatedAt: number) =>
 function BoardView(props: {
   boardName: string;
   threads: LiveThread[];
-  residents: Resident[];
   status: "loading" | "failed" | "waiting"; // 読み込み中／読み込みに失敗／次のスレッドを待っている
   onOpen: (id: string) => void;
 }) {
-  const { boardName, threads, residents, status, onOpen } = props;
+  const { boardName, threads, status, onOpen } = props;
   const sorted = [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
   return (
     <>
@@ -286,8 +292,8 @@ function BoardView(props: {
                 </span>
                 <span className="block truncate text-xs text-zinc-600 lg:text-sm">
                   <span className="lg:hidden">スレ主：</span>
-                  <span className="text-green-700">{residents[t.createdBy].name}</span>
-                  {residents[t.createdBy].isMine && <span className="text-red-600">（あなた）</span>}
+                  <span className="text-green-700">{t.residents[t.createdBy].name}</span>
+                  {t.residents[t.createdBy].isMine && <span className="text-red-600">（あなた）</span>}
                 </span>
                 <span className="hidden text-right text-sm text-zinc-600 tabular-nums lg:block">
                   {formatUpdated(t.updatedAt)}
@@ -312,10 +318,10 @@ function BoardView(props: {
 function ThreadView(props: {
   thread: LiveThread;
   adOffset: number;
-  residents: Resident[];
   bottomRef: RefObject<HTMLDivElement | null>;
 }) {
-  const { thread, residents, bottomRef, adOffset } = props;
+  const { thread, bottomRef, adOffset } = props;
+  const residents = thread.residents;
   const next = thread.posts[thread.shown.length]; // 次に書き込まれるレス（もう無ければ undefined）
   return (
     <>

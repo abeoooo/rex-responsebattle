@@ -13,6 +13,7 @@ export type Resident = {
   type: string; // 4文字のタイプ（例："INTJ"）
   id: string; // 2ちゃんねる風の ID（住人ごとに固定。8文字）
   isMine?: boolean; // 自分の分身なら true（「あなた」の印を出す）
+  iconUrl?: string; // アイコンの画像（レスバのスレッドで、Discord でログインした人だけ。lib/battleThread.ts）
 };
 
 /** レス（書き込み）1件分 */
