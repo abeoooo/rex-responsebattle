@@ -52,6 +52,25 @@ npm run deploy
 - 部屋と参加者を保存するデータベース（D1）は、最初の公開のときに自動で作られます。表も、最初に使われたときに自動で作られるので、準備のコマンドは要りません。
 - Cloudflare のアカウントを複数持っている人は、どのアカウントに公開するかを聞かれて止まることがあります。そのときは、公開先のアカウントの ID を `CLOUDFLARE_ACCOUNT_ID` という環境変数に入れてから `npm run deploy` をやり直します（ID は `npx wrangler whoami` で見られます）。
 
+## 自動で公開する（develop にマージされたら公開）
+
+`.github/workflows/deploy.yml` が、develop に変更が入るたびに自動で公開します。動かすには、最初に 1 回だけ次の準備が必要です。
+
+1. **Cloudflare のアカウントの持ち主**が、公開用の合言葉（API トークン）を作る
+   - Cloudflare の画面右上の人のアイコン → 「API Tokens」 → 「Create Token」
+   - テンプレートの「Edit Cloudflare Workers」を選び、権限に「D1 → Edit」を足す
+   - 対象のアカウントは、公開先の 1 つだけにする
+   - できたトークンは 1 回しか表示されません。チャットの公開チャンネルやコードには貼らないでください
+2. GitHub に 2 つ登録する。リポジトリに書き込める人なら、ターミナルからできます（リポジトリの持ち主は、GitHub の画面の「Settings」→「Secrets and variables」→「Actions」からでも登録できます）
+   ```bash
+   gh secret set CLOUDFLARE_API_TOKEN     # 聞かれたら、1 で作ったトークンを貼り付ける（画面には表示されません）
+   gh secret set CLOUDFLARE_ACCOUNT_ID    # 公開先のアカウントの ID を貼り付ける（npx wrangler whoami で見られます）
+   ```
+3. develop に何かマージされると、「Actions」タブの「Deploy」が動いて公開されます（3〜4 分）。「Run workflow」ボタンで手動でも動かせます
+
+- 登録する前は、公開せずにそのまま終わります（❌ にはなりません）。
+- トークンを止めたいときは、Cloudflare の「API Tokens」の画面で削除します。
+
 ## 本物の AI で動かす
 
 1. API キーを Cloudflare に登録する（**キーはファイルに書かない**）
@@ -81,4 +100,4 @@ npm run deploy
 - **無料プランの計算時間の上限。** 無料プランは 1 回の処理で使える計算時間が 10 ミリ秒までです。公開して測ったところ、画面はほぼ 3〜8 ミリ秒、`/api/battle` は 6〜72 ミリ秒でした。60 回以上アクセスして失敗は 0 件でしたが、同時にたくさん使われたときの動きは確かめられていません。
 - **本物の AI での動作。** ダミーでしか試していません。
 - **`cacheComponents` をオフにするか。** アダプターが「まだ完全には対応していない」と警告を出す機能です。このアプリでは使っていないので、オフにしたほうが安全です。
-- **PRごとのお試しURL。** Cloudflare に GitHub をつなぐ設定（Workers Builds）が別に必要です。
+- **PRごとのお試しURL。** Cloudflare に GitHub をつなぐ設定（Workers Builds）が別に必要です。この設定は、リポジトリの持ち主本人が Cloudflare の画面で操作する必要があります。
