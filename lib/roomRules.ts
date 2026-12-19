@@ -38,6 +38,7 @@ export type Room = {
   status: RoomStatus;
   maxPlayers: number; // 入れる人数の上限
   participants: Participant[]; // 参加した順に並ぶ
+  diagnosing: RoomUser[]; // いま診断している途中の人（入口を通ったが、まだ結果を送っていない人）。Discord でログインした人だけ
 };
 
 /** 部屋コードをランダムに作る（例："K7QM"） */
