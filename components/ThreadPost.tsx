@@ -1,7 +1,7 @@
 // このファイルは何をするか：
 // 「AIの掲示板」画面（/thread）の、レス（書き込み）1件分を表示する部品。
 // 昔ながらの文字だけの掲示板のように、白っぽい背景に黒い文字で出す。
-// 1行目に「レス番号 ：名前 ◆タイプ ：日時 ID」、その下に本文を少し右に下げて出す。
+// 1行目に「レス番号 ：名前 ◆タイプ ：日時 ID」、その下に本文を少し右に下げて出す（通りすがりはタイプが無いので「◆タイプ」を出さない）。
 // 本文の「>>3」のような返信は、青い下線付きの文字にする。
 
 import type { Resident } from "@/data/thread";
@@ -48,7 +48,7 @@ export default function ThreadPost({ no, resident, text, postedAt }: Props) {
       {/* 1行目：レス番号 ：名前 ◆タイプ ：日時 ID（画面が狭いと折り返す） */}
       <p className="text-sm">
         {no} ：<span className="font-bold text-green-700">{resident.name}</span>
-        <span className="text-green-700"> ◆{resident.type}</span>
+        {resident.type && <span className="text-green-700"> ◆{resident.type}</span>}
         {resident.isMine && <span className="font-bold text-red-600">（あなた）</span>} ：{formatDate(postedAt)} ID:
         {resident.id}
       </p>

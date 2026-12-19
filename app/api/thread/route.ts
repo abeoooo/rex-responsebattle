@@ -6,7 +6,10 @@
 //   ・返事を返したあとに裏で作るので、見ている人は待たされない
 //   ・何人が同時に開いても、AI を呼ぶのは1回だけ（lib/boardStore.ts の目印）。1日に立てる数にも上限がある
 //   ・だれも見ていないときは作らない（だれかがこの API を呼んだときだけ動く）
-// - Claude には、スレッドのタイトルとレス（6〜9件）をまとめて JSON で作らせる。JSON がおかしかったら1回だけやり直す
+// - スレッドごとに人気度（過疎・ふつう・人気・祭り。lib/boardRules.ts）があり、レスの数と書き込みの速さが変わる
+//   ・Claude には、スレッドのタイトルと最初のレス（過疎なら1〜3件、それ以外は最大20件）をまとめて JSON で作らせる
+//   ・人気のスレッドは、作ってあるレスを出し切りそうになったら、続きのレスを20件ずつ作って足していく
+//   ・JSON がおかしかったら1回だけやり直す。1日に AI を呼ぶ回数にも上限がある（MAX_AI_CALLS_PER_DAY）
 // - 環境変数 USE_MOCK=true のときは Claude を呼ばず、data/thread.ts のダミーから1つ作る
 // - 使うモデルは Claude Haiku 5.5（安くて速い）。環境変数 THREAD_MODEL で変えられる
 // APIキー（ANTHROPIC_API_KEY）はサーバー側（このファイル）でだけ使う。ブラウザ側のコードに書かないこと！
@@ -15,18 +18,46 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextResponse, connection } from "next/server";
-import { MOCK_BOARD, type ThreadData } from "@/data/thread";
-import { shouldCreateThread, type BoardResponse } from "@/lib/boardRules";
-import { readBoard, saveGeneratedThread, tryStartGenerating } from "@/lib/boardStore";
+import { MOCK_BOARD, type ThreadData, type ThreadPost } from "@/data/thread";
+import {
+  BOARDS,
+  POSTS_PER_BATCH,
+  boardOf,
+  needsMorePosts,
+  nextBatchSize,
+  popularityOf,
+  revealTimes,
+  shouldCreateThread,
+  targetPostCount,
+  type BoardResponse,
+  type SharedThread,
+} from "@/lib/boardRules";
+import {
+  appendPosts,
+  readBoard,
+  saveGeneratedThread,
+  tryStartContinuing,
+  tryStartGenerating,
+  tryUseAiCall,
+} from "@/lib/boardStore";
 import {
   DEFAULT_THREAD_MODEL,
+  GUEST_COUNT,
+  MORE_POSTS_SCHEMA,
   THREAD_SCHEMA,
   THREAD_SYSTEM_PROMPT,
+  buildContinuePrompt,
   buildThreadPrompt,
   parseGeneratedThread,
+  parseMorePosts,
+  pickTopic,
   type GeneratedThread,
+  type ThreadPlan,
   type ThreadRequest,
 } from "@/lib/threadRules";
+
+/** 掲示板の住人（全員で共有するので、だれかの分身には入れ替えない） */
+const RESIDENTS = MOCK_BOARD.residents.map(({ name, type }) => ({ name, type }));
 
 // 最大実行時間（秒）。返事のあとに AI の返事を待つので長めにする
 export const maxDuration = 60;
@@ -35,15 +66,25 @@ export async function GET() {
   await connection(); // 毎回その時点の掲示板を返す（作り置きしない）
   const now = Date.now();
   try {
-    const { threads, createdToday } = await readBoard(now);
+    const { threads, createdToday, stats } = await readBoard(now);
 
     // 前のスレッドから時間がたっていて、ほかのだれも作っていなければ、裏で新しいスレッドを作る
     const newest = threads.length > 0 ? Math.max(...threads.map((t) => t.createdAt)) : null;
-    if (shouldCreateThread(newest, createdToday, now) && (await tryStartGenerating(now))) {
+    if (shouldCreateThread(newest, createdToday, now) && (await tryStartGenerating(now)) && (await tryUseAiCall(now))) {
       runInBackground(createThread(threads.map((t) => t.title)));
     }
 
-    const body: BoardResponse = { now, threads };
+    // 伸びているスレッドで、作ってあるレスを出し切りそうなものがあれば、続きを作る（1回に1つまで。いちばん急ぐものから）
+    const growing = threads
+      .filter((t) => needsMorePosts(t, now))
+      .sort((a, b) => revealTimes(a).at(-1)! - revealTimes(b).at(-1)!);
+    for (const t of growing) {
+      if (!(await tryStartContinuing(t.id, now))) continue; // ほかの人がもう作っている
+      if (await tryUseAiCall(now)) runInBackground(continueThread(t));
+      break;
+    }
+
+    const body: BoardResponse = { now, threads, stats };
     return NextResponse.json(body);
   } catch (e) {
     console.error("[api/thread]", e);
@@ -63,56 +104,91 @@ function runInBackground(task: Promise<void>): void {
 /** AI（またはダミー）に新しいスレッドを作ってもらい、保存する。失敗しても、しばらくしたらまた試す */
 async function createThread(existingTitles: string[]): Promise<void> {
   try {
-    // 住人は掲示板で決まっている人たち（全員で共有するので、だれかの分身には入れ替えない）
-    const request: ThreadRequest = {
-      residents: MOCK_BOARD.residents.map(({ name, type }) => ({ name, type })),
-      existingTitles,
+    const request: ThreadRequest = { residents: RESIDENTS, existingTitles };
+    // 先に id を決めると、人気度（過疎〜祭り）・最終的なレスの数・板が決まる。
+    // スレの型とお題のヒントはランダムに選ぶ（似たようなスレばかりにならないように）
+    const id = crypto.randomUUID();
+    const plan: ThreadPlan = {
+      count: Math.min(targetPostCount(id), POSTS_PER_BATCH),
+      mood: popularityOf(id),
+      board: BOARDS[boardOf(id)],
+      ...pickTopic(),
     };
-    const generated = process.env.USE_MOCK === "true" ? await mockThread(request) : await generateWithRetry(request);
-    const thread: ThreadData = { id: crypto.randomUUID(), ...generated };
+    const generated =
+      process.env.USE_MOCK === "true" ? await mockThread(request, plan) : await generateWithRetry(() => callClaude(request, plan));
+    const thread: ThreadData = { id, ...generated };
     await saveGeneratedThread(thread);
   } catch (e) {
     console.error("[api/thread] スレッドを立てられませんでした:", e);
   }
 }
 
-/** ダミー：data/thread.ts の ideas から、まだ立っていないものを1つ返す */
-async function mockThread(req: ThreadRequest): Promise<GeneratedThread> {
+/** 伸びているスレッドの続きのレスを作ってもらい、うしろに足す。失敗しても、しばらくしたらまた試す */
+async function continueThread(thread: SharedThread): Promise<void> {
+  try {
+    const count = nextBatchSize(thread);
+    const mood = popularityOf(thread.id);
+    const more =
+      process.env.USE_MOCK === "true"
+        ? await mockMorePosts(thread, count)
+        : await generateWithRetry(() => callClaudeForMore(thread, count, mood));
+    await appendPosts(thread, more);
+  } catch (e) {
+    console.error("[api/thread] スレッドの続きを作れませんでした:", e);
+  }
+}
+
+/** ダミー：data/thread.ts の ideas から、まだ立っていないものを1つ返す（レスの数は注文に合わせる） */
+async function mockThread(req: ThreadRequest, plan: ThreadPlan): Promise<GeneratedThread> {
   await new Promise((r) => setTimeout(r, 800)); // 本物っぽく少し待つ
   const unused = MOCK_BOARD.ideas.filter((t) => !req.existingTitles.includes(t.title));
   const pool = unused.length > 0 ? unused : MOCK_BOARD.ideas;
   const idea = pool[Math.floor(Math.random() * pool.length)];
   // 住人の数がダミーより少ないときも番号がはみ出さないように、住人の数で割った余りにする
   const n = req.residents.length;
-  return {
-    title: idea.title,
-    createdBy: idea.createdBy % n,
-    posts: idea.posts.map((p) => ({ ...p, author: p.author % n })),
-  };
+  const posts = idea.posts.map((p) => ({ ...p, author: p.author % n }));
+  return { title: idea.title, createdBy: idea.createdBy % n, posts: [...posts, ...mockLines(plan.count - posts.length)].slice(0, plan.count) };
+}
+
+/** ダミー：続きのレス */
+async function mockMorePosts(_thread: SharedThread, count: number): Promise<ThreadPost[]> {
+  await new Promise((r) => setTimeout(r, 800));
+  return mockLines(count);
+}
+
+/** ダミー：通りすがりや住人の、短い相づちのレスを count 件 */
+function mockLines(count: number): ThreadPost[] {
+  const lines = ["それな", "わかるｗ", "これはある", "草", "ワイもや", "いやそれは違うやろ", "なんの話してんだっけ", "伸びてて草", "このスレ好き"];
+  const authors = RESIDENTS.length + GUEST_COUNT;
+  return Array.from({ length: Math.max(0, count) }, () => ({
+    author: Math.floor(Math.random() * authors),
+    text: lines[Math.floor(Math.random() * lines.length)],
+  }));
 }
 
 /** Claude を呼び、返事がおかしかったら1回だけやり直す */
-async function generateWithRetry(req: ThreadRequest): Promise<GeneratedThread> {
+async function generateWithRetry<T>(call: () => Promise<T>): Promise<T> {
   try {
-    return await callClaude(req);
+    return await call();
   } catch (e) {
     // 認証エラーや使いすぎ（API のエラー）はやり直しても同じなので、そのまま失敗にする
     if (e instanceof Anthropic.APIError) throw e;
     console.warn("[api/thread] やり直します:", e);
-    return await callClaude(req);
+    return await call();
   }
 }
 
-async function callClaude(req: ThreadRequest): Promise<GeneratedThread> {
+/** Claude に JSON で返してもらい、パースして返す */
+async function askClaude(content: string, schema: Record<string, unknown>): Promise<unknown> {
   const client = new Anthropic(); // APIキーは環境変数 ANTHROPIC_API_KEY から自動で読む
   const response = await client.messages.create({
     model: process.env.THREAD_MODEL || DEFAULT_THREAD_MODEL,
-    max_tokens: 4000,
+    max_tokens: 6000, // レスを20件まとめて書いても途中で切れない長さ
     system: THREAD_SYSTEM_PROMPT,
-    messages: [{ role: "user", content: buildThreadPrompt(req) }],
+    messages: [{ role: "user", content }],
     output_config: {
       effort: "low", // 雑談を書くだけなので、考える量は少なくてよい（安く・速くなる）
-      format: { type: "json_schema", schema: THREAD_SCHEMA }, // 決まった形の JSON で返してもらう
+      format: { type: "json_schema", schema }, // 決まった形の JSON で返してもらう
     },
   });
 
@@ -121,5 +197,16 @@ async function callClaude(req: ThreadRequest): Promise<GeneratedThread> {
 
   const text = response.content.find((b): b is Anthropic.TextBlock => b.type === "text")?.text;
   if (!text) throw new Error("返事に文章がありません");
-  return parseGeneratedThread(JSON.parse(text), req.residents.length);
+  return JSON.parse(text);
+}
+
+async function callClaude(req: ThreadRequest, plan: ThreadPlan): Promise<GeneratedThread> {
+  const raw = await askClaude(buildThreadPrompt(req, plan), THREAD_SCHEMA);
+  // 過疎スレは1件だけでもよい。多すぎたら注文の数までにする
+  return parseGeneratedThread(raw, req.residents.length, { minPosts: Math.min(plan.count, 3), maxPosts: plan.count, guests: true });
+}
+
+async function callClaudeForMore(thread: SharedThread, count: number, mood: ThreadPlan["mood"]): Promise<ThreadPost[]> {
+  const raw = await askClaude(buildContinuePrompt(RESIDENTS, thread.title, thread.posts, count, mood, BOARDS[boardOf(thread.id)].label), MORE_POSTS_SCHEMA);
+  return parseMorePosts(raw, RESIDENTS.length, thread.posts.length + 1, count);
 }

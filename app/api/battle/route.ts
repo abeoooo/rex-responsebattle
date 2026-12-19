@@ -82,19 +82,31 @@ function runInBackground(task: Promise<void>): void {
   }
 }
 
-/** LLM を呼び、JSONが壊れていたら1回だけやり直す */
+/** やり直す回数の上限（最初の1回とは別に）と、やり直す前に待つ時間 */
+const MAX_RETRIES = 2;
+const RETRY_WAIT_MS = [1000, 2500];
+
+/**
+ * LLM を呼び、やり直せば直るかもしれない失敗（JSONが壊れている・Gemini が混雑している など）なら、少し待って最大2回やり直す。
+ * APIキー間違いなど、やり直しても同じ失敗は、すぐにエラーにする
+ */
 async function generateWithRetry(avatars: Avatar[], opening: string): Promise<RawTurn[]> {
-  try {
-    return parseTurns(await callLLM(avatars, opening), avatars.length);
-  } catch (e) {
-    if (!(e instanceof RetryableError)) throw e; // APIキー間違いなどはやり直しても同じなのでリトライしない
-    console.warn("[api/battle] やり直します:", e.message);
-    return parseTurns(await callLLM(avatars, opening), avatars.length);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return parseTurns(await callLLM(avatars, opening), avatars.length);
+    } catch (e) {
+      if (!(e instanceof RetryableError) || attempt >= MAX_RETRIES) throw e;
+      console.warn(`[api/battle] やり直します（${attempt + 1}回目）:`, e.message);
+      await new Promise((resolve) => setTimeout(resolve, RETRY_WAIT_MS[attempt]));
+    }
   }
 }
 
-/** 1回やり直せば直るかもしれないエラー（JSONが壊れている・安全フィルタで止められた） */
+/** やり直せば直るかもしれないエラー（JSONが壊れている・安全フィルタで止められた・Gemini が混雑している・つながらない） */
 class RetryableError extends Error {}
+
+/** やり直せば直るかもしれない HTTP の状態（429 = 呼びすぎ、5xx = Gemini 側の一時的な不調） */
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 
 /** Gemini の返事のうち、使うところだけの形 */
 type GeminiResponse = {
@@ -109,26 +121,32 @@ async function callLLM(avatars: Avatar[], opening: string): Promise<string> {
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, // キーはURLではなくヘッダーで送る
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPromptFor(avatars.length) }] },
-      contents: [{ role: "user", parts: [{ text: buildUserPrompt(avatars, opening) }] }],
-      generationConfig: {
-        responseMimeType: "application/json", // JSON で返させる
-        maxOutputTokens: 8000, // 20発言ぶんが途中で切れないように多めにとる
-      },
-      // 口ゲンカの台本なので、嫌がらせ判定を「ひどいものだけ止める」にゆるめる
-      safetySettings: [
-        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
-        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
-      ],
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, // キーはURLではなくヘッダーで送る
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPromptFor(avatars.length) }] },
+        contents: [{ role: "user", parts: [{ text: buildUserPrompt(avatars, opening) }] }],
+        generationConfig: {
+          responseMimeType: "application/json", // JSON で返させる
+          maxOutputTokens: 8000, // 20発言ぶんが途中で切れないように多めにとる
+        },
+        // 口ゲンカの台本なので、嫌がらせ判定を「ひどいものだけ止める」にゆるめる
+        safetySettings: [
+          { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
+          { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
+        ],
+      }),
+    });
+  } catch (e) {
+    throw new RetryableError(`Gemini API につながりませんでした: ${e instanceof Error ? e.message : String(e)}`);
+  }
 
   if (!res.ok) {
-    throw new Error(`Gemini API エラー ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const message = `Gemini API エラー ${res.status}: ${(await res.text()).slice(0, 300)}`;
+    throw RETRYABLE_STATUS.has(res.status) ? new RetryableError(message) : new Error(message);
   }
 
   const data = (await res.json()) as GeminiResponse;

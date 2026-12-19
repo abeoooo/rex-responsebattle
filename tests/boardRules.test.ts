@@ -6,7 +6,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MOCK_BOARD } from "../data/thread.ts";
 import {
+  BOARDS,
+  boardOf,
+  CONTINUE_LEAD,
+  CONTINUE_WINDOW,
   MAX_THREADS_PER_DAY,
+  POPULARITY,
+  POSTS_PER_BATCH,
+  needsMorePosts,
+  nextBatchSize,
+  popularityOf,
+  scheduleTimes,
+  targetPostCount,
+  type Popularity,
   NEW_THREAD_INTERVAL,
   POST_GAP_MAX,
   POST_GAP_MIN,
@@ -69,4 +81,81 @@ test("最初のスレッドは、ID がかぶらないようにして、少し�
   assert.equal(new Set(seeds.map((t) => t.id)).size, seeds.length);
   assert.equal(seeds[0].createdAt, T0);
   for (let i = 1; i < seeds.length; i++) assert.ok(seeds[i].createdAt > seeds[i - 1].createdAt);
+});
+
+// ===== 人気度（過疎・ふつう・人気・祭り）と、続きのレス =====
+
+test("人気度は、だいたい決めた割合でばらける（過疎も祭りもある）", () => {
+  const counts: Record<Popularity, number> = { dead: 0, normal: 0, hot: 0, festival: 0 };
+  for (let i = 0; i < 4000; i++) counts[popularityOf(`thread-${i}`)]++;
+  for (const key of Object.keys(POPULARITY) as Popularity[]) {
+    const ratio = counts[key] / 4000;
+    const expected = POPULARITY[key].weight / 100;
+    assert.ok(Math.abs(ratio - expected) < 0.04, `${key}: ${ratio}（期待 ${expected}）`);
+  }
+});
+
+test("最終的なレスの数は、人気度の範囲に入り、同じスレッドならいつも同じ", () => {
+  for (let i = 0; i < 300; i++) {
+    const id = `thread-${i}`;
+    const p = POPULARITY[popularityOf(id)];
+    const n = targetPostCount(id);
+    assert.ok(n >= p.minPosts && n <= p.maxPosts, `${id}: ${n}`);
+    assert.equal(targetPostCount(id), n);
+  }
+});
+
+test("見える時刻：スレ立ては start ちょうど、続きは start から少しあけ、人気度の間隔で並ぶ", () => {
+  const fixed = () => 0.5;
+  const { gapMin, gapMax } = POPULARITY.hot;
+  const gap = gapMin + Math.floor(0.5 * (gapMax - gapMin));
+  assert.deepEqual(scheduleTimes("hot", T0, 3, true, fixed), [T0, T0 + gap, T0 + 2 * gap]);
+  assert.deepEqual(scheduleTimes("hot", T0, 2, false, fixed), [T0 + gap, T0 + 2 * gap]);
+});
+
+test("レスに保存した時刻（at）があれば、その時刻に見える", () => {
+  const t: SharedThread = {
+    id: "x",
+    title: "t",
+    createdBy: 0,
+    createdAt: T0,
+    posts: [
+      { author: 0, text: "1", at: T0 },
+      { author: 1, text: "2", at: T0 + 90_000 },
+    ],
+  };
+  assert.deepEqual(revealTimes(t), [T0, T0 + 90_000]);
+  assert.equal(shownCount(t, T0 + 60_000), 1);
+});
+
+/** 人気度が決まった id を探す（テスト用） */
+function idOf(popularity: Popularity): string {
+  for (let i = 0; ; i++) if (popularityOf(`find-${i}`) === popularity) return `find-${i}`;
+}
+
+test("続きを作るのは、人気のスレッドで、作ってあるレスをもうすぐ出し切るときだけ", () => {
+  const id = idOf("festival");
+  const posts = Array.from({ length: 20 }, (_, k) => ({ author: 0, text: `${k}`, at: T0 + k * 1000 }));
+  const t: SharedThread = { id, title: "祭り", createdBy: 0, createdAt: T0, posts };
+  const last = T0 + 19_000;
+  assert.equal(needsMorePosts(t, last - CONTINUE_LEAD - 1), false); // まだ残りが多い
+  assert.equal(needsMorePosts(t, last - CONTINUE_LEAD + 1), true); // もうすぐ出し切る
+  assert.equal(needsMorePosts(t, last + CONTINUE_WINDOW + 1), false); // 止まってから時間がたちすぎた
+  assert.equal(nextBatchSize(t), Math.min(POSTS_PER_BATCH, targetPostCount(id) - 20));
+
+  const dead: SharedThread = { ...t, id: idOf("dead"), posts: posts.slice(0, 3) };
+  assert.equal(needsMorePosts(dead, last), false); // 過疎スレは伸ばさない
+});
+
+test("板は、だいたい決めた割合でばらけ、同じスレッドならいつも同じ板", () => {
+  const counts: Record<string, number> = {};
+  for (let i = 0; i < 4000; i++) {
+    const b = boardOf(`thread-${i}`);
+    counts[b] = (counts[b] ?? 0) + 1;
+  }
+  for (const key of Object.keys(BOARDS) as (keyof typeof BOARDS)[]) {
+    const ratio = (counts[key] ?? 0) / 4000;
+    assert.ok(Math.abs(ratio - BOARDS[key].weight / 100) < 0.04, `${key}: ${ratio}`);
+  }
+  assert.equal(boardOf("abc"), boardOf("abc"));
 });

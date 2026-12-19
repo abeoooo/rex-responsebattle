@@ -28,3 +28,16 @@ test("指示文：乱戦のときだけ、言い返す相手（target）を書�
   assert.ok(!buildUserPrompt(avatarsOf(2), "お題").includes('"target"'));
   assert.ok(buildUserPrompt(avatarsOf(3), "お題").includes('"target"'));
 });
+
+test("指示文：ふだんの言葉で言い合い、専門用語のたとえを使わない。「本人らしさ」は全体で1〜2回だけ（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
+    assert.match(prompt, /ふだんの言葉/);
+    assert.match(prompt, /専門用語やカタカナ語のたとえ/);
+    assert.match(prompt, /レスバ全体で1〜2回だけ/);
+    assert.doesNotMatch(prompt, /ゲームにたとえて反論する/);
+  }
+});
+
+test("指示文：興味のジャンルの用語やたとえ（バグ・ガチャなど）で話さない（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) assert.match(prompt, /その用語やたとえ（バグ・スペック・ガチャ・アップデートなど）で話さない/);
+});

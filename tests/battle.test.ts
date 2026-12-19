@@ -8,7 +8,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_HP, attackMultiplier, calcDamage, decideWinner, finalHp, hpTimeline, mentalFactor, opponentOf, pickTarget, ranking, speakerAt } from "../lib/battle.ts";
+import { DAMAGE_SCALE, MAX_HP, attackMultiplier, calcDamage, decideWinner, finalHp, hpTimeline, mentalFactor, opponentOf, pickTarget, ranking, speakerAt } from "../lib/battle.ts";
+import { ROUNDS } from "../lib/prompt.ts";
 import { makeAvatar, makeTurn } from "./helpers.ts";
 
 // 小数の計算はわずかにずれることがあるので、「ほぼ同じ」なら OK とする
@@ -17,9 +18,9 @@ const assertClose = (actual: number, expected: number) =>
 
 // ===== 攻撃側の倍率 =====
 
-test("攻撃倍率：ステータスが全部1なら 0.6、全部10なら 1.5", () => {
-  assertClose(attackMultiplier(makeAvatar({ logic: 1, provoke: 1, humor: 1 })), 0.6);
-  assertClose(attackMultiplier(makeAvatar({ logic: 10, provoke: 10, humor: 10 })), 1.5);
+test("攻撃倍率：ステータスが全部1なら 0.9、全部10なら 1.1", () => {
+  assertClose(attackMultiplier(makeAvatar({ logic: 1, provoke: 1, humor: 1 })), 0.9);
+  assertClose(attackMultiplier(makeAvatar({ logic: 10, provoke: 10, humor: 10 })), 1.1);
 });
 
 test("攻撃倍率：メンタルは攻撃力に影響しない", () => {
@@ -28,17 +29,26 @@ test("攻撃倍率：メンタルは攻撃力に影響しない", () => {
 
 // ===== 防御側のメンタル係数 =====
 
-test("メンタル係数：メンタル1なら 0.6、10なら 1.5", () => {
-  assertClose(mentalFactor(makeAvatar({ mental: 1 })), 0.6);
-  assertClose(mentalFactor(makeAvatar({ mental: 10 })), 1.5);
+test("メンタル係数：メンタル1なら 0.9、10なら 1.1", () => {
+  assertClose(mentalFactor(makeAvatar({ mental: 1 })), 0.9);
+  assertClose(mentalFactor(makeAvatar({ mental: 10 })), 1.1);
 });
 
 // ===== ダメージ計算 =====
 
-test("ダメージ：ステータスが全部5同士なら、審判の点数の合計がそのままダメージになる", () => {
-  // 攻撃倍率 = 0.5 + 15/30 = 1.0、メンタル係数 = 0.5 + 5/10 = 1.0
+test("ダメージ：ステータスが全部5同士なら、審判の点数の合計 × DAMAGE_SCALE がダメージになる", () => {
+  // 攻撃倍率 = 0.5 + 15/30 = 1.0、メンタル係数 = 0.5 + 5/10 = 1.0 → 18 × 0.3 = 5.4 → 5
   const damage = calcDamage({ logic: 5, counter: 6, fun: 7 }, makeAvatar(), makeAvatar());
-  assert.equal(damage, 18);
+  assert.equal(damage, Math.round(18 * DAMAGE_SCALE));
+});
+
+test("ダメージ：ふつうの強さ同士なら、20発言（1人10回言い返される）が終わっても、HPが残る（バランスの確認）", () => {
+  // AI の審判は、だいたい 5〜7 点を付ける。少し高めの 7 点ずつで確かめる
+  const turns = Array.from({ length: ROUNDS * 2 }, (_, i) => ({
+    ...makeTurn((i % 2) as 0 | 1, 0),
+    damage: calcDamage({ logic: 7, counter: 7, fun: 7 }, makeAvatar(), makeAvatar()),
+  }));
+  for (const hp of finalHp(turns)) assert.ok(hp > 0, `HP が ${hp} まで減って、引き分けになりやすくなっています`);
 });
 
 test("ダメージ：点数が全部0ならダメージも0", () => {
@@ -152,4 +162,17 @@ test("言い返す相手：自分自身・範囲外・数字でないときは�
 test("言い返す相手：1対1のときは、AI が何を書いても相手", () => {
   assert.equal(pickTarget(0, 0, null, 2), 1);
   assert.equal(pickTarget(undefined, 1, 0, 2), 0);
+});
+
+test("ダメージ：ステータスが全部1の分身でも、審判の点数で上回れば、全部9の分身に勝てる（バランスの確認）", () => {
+  const weak = makeAvatar({ logic: 1, provoke: 1, mental: 1, humor: 1 });
+  const strong = makeAvatar({ logic: 9, provoke: 9, mental: 9, humor: 9 });
+  // 弱い分身（0）がうまく言い返して 8 点ずつ、強い分身（1）は 5 点ずつ
+  const turns = Array.from({ length: 20 }, (_, i) => {
+    const speaker = (i % 2) as 0 | 1;
+    const score = speaker === 0 ? 8 : 5;
+    const [attacker, defender] = speaker === 0 ? [weak, strong] : [strong, weak];
+    return { ...makeTurn(speaker, 0), damage: calcDamage({ logic: score, counter: score, fun: score }, attacker, defender) };
+  });
+  assert.equal(decideWinner(turns), 0);
 });

@@ -94,12 +94,22 @@ export const AXIS_RULES: Record<AxisKey, AxisRule> = {
   },
 };
 
-/** キャラの型（仕様書 2-2）。キーは「S/N の文字 + T/F の文字」 */
-export const ARCHETYPES: Record<string, { name: string; description: string }> = {
+/**
+ * キャラの型（仕様書 2-2）。キーは「S/N の文字 + T/F の文字」。
+ * description は結果画面・待機画面に出す短い説明（レスバのことは書かない）。
+ * battle はレスバの AI にだけ渡す、その型の言い合い方（無ければ description を使う）。
+ */
+export type Archetype = { name: string; description: string; battle?: string };
+export const ARCHETYPES: Record<string, Archetype> = {
   NT: { name: "理屈屋", description: "冷静で、やや上から目線" },
   NF: { name: "理想家", description: "熱く、価値観で語る" },
   ST: { name: "現実派", description: "ドライで、データ重視" },
-  SF: { name: "人情派", description: "親しみやすく、多数派を味方にする" },
+  SF: {
+    name: "人情派",
+    description: "親しみやすく、多数派を味方にする",
+    // 「親しみやすい」だけだと、AI が言い返せない人に書いてしまうので、人情派なりの戦い方を書く
+    battle: "親しみやすいが、引かない。周りを味方につけ、相手の言い方の冷たさや人の気持ちを無視したところを突く（「言い方きつくない？」など）。身近な体験や家族の話で返す",
+  },
 };
 
 /** 攻撃性の説明（仕様書 2-3） */
@@ -113,7 +123,8 @@ export const AGGRESSION_DESCRIPTIONS: Record<Aggression, string> = {
 export const RESILIENCE_DESCRIPTIONS: Record<Resilience, string> = {
   鉄メンタル: "劣勢でも引かず、最後まで粘る",
   普通: "ある程度は持ちこたえる",
-  繊細: "痛いところを突かれると動揺して、話題を変えたり撤退したりする",
+  // 「撤退する」と書くと、AI が逃げて終わる人に書いてしまうので、言い返すのはやめないことにする
+  繊細: "痛いところを突かれると動揺して語気が乱れるが、言い返すのはやめない（別の角度から返す）",
 };
 
 // ===== 採点 =====
@@ -177,7 +188,7 @@ export function resilienceOf(ratio: number): Resilience {
 }
 
 /** キャラの型（S/N × T/F） */
-export function archetypeOf(scores: AxisScores): { name: string; description: string } {
+export function archetypeOf(scores: AxisScores): Archetype {
   return ARCHETYPES[axisLetter("SN", scores.SN) + axisLetter("TF", scores.TF)];
 }
 
@@ -234,7 +245,7 @@ function profileToStats(p: Profile, traits: { aggression: number; resilience: nu
 function profileToTone(p: Profile): string {
   const archetype = archetypeOf(p.scores);
   return [
-    `${archetype.name}：${archetype.description}`,
+    `${archetype.name}：${archetype.battle ?? archetype.description}`,
     `攻撃性は${p.aggression}（${AGGRESSION_DESCRIPTIONS[p.aggression]}）`,
     `打たれ強さは${p.resilience}（${RESILIENCE_DESCRIPTIONS[p.resilience]}）`,
     `得意な戦い方：${p.fightingStyle.slice(0, 2).join("／")}`,

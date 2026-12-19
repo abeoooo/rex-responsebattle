@@ -33,7 +33,7 @@ export const MAX_PERSONA_TEXT_LENGTH = 220;
 export type Persona = {
   vibe: string; // 人柄やノリ（例：「凝り性で、好きなものの話になると早口になりそう」）
   interests: string[]; // 興味のジャンル（例：["対戦ゲーム", "Web開発"]）。固有名詞は入れない
-  speech: string; // 話し方のくせ（例：「たとえ話にゲームの用語が混ざる」）
+  speech: string; // 話し方のくせ（例：「語尾がやわらかく、つい一言多い」）
 };
 
 /** 外から届いた文字を、安全に使える形にする（改行や制御文字を消して、長さを切る）。使えなければ null */
@@ -89,7 +89,8 @@ export const PERSONA_SYSTEM_PROMPT = `あなたは、性格診断アプリの裏
 出力する項目:
 - vibe: 人柄やノリを1文で（${MAX_VIBE_LENGTH}文字以内）
 - interests: 興味のジャンルを、多くて${MAX_INTERESTS}個（1個${MAX_INTEREST_LENGTH}文字以内）
-- speech: 話し方に出そうなくせを1文で（${MAX_SPEECH_LENGTH}文字以内）。例：「たとえ話にゲームの用語が混ざる」`;
+- speech: 話し方に出そうなくせを1文で（${MAX_SPEECH_LENGTH}文字以内）。例：「語尾がやわらかく、つい一言多い」
+  専門用語やネットの用語を混ぜる、のような話し方は書かない（レスバでは、だれにでも通じる言葉で話すため）。`;
 
 /** AI に返してもらう JSON の形 */
 export const PERSONA_SCHEMA = {
@@ -162,4 +163,19 @@ export function personaToText(persona: Persona): string {
  */
 export function cleanPersonaText(value: unknown): string | null {
   return cleanText(value, MAX_PERSONA_TEXT_LENGTH);
+}
+
+/**
+ * レスバの AI に渡す人物メモ。「話し方：〜」の部分は外す（人柄と興味だけ残す）。
+ * 話し方に「ゲームの用語が混ざる」などと書いてあると、AI が IT・ゲームの用語を毎回ねじ込んでしまうため。
+ * 話し方は、性格診断の「口調」に任せる。使えなければ null
+ */
+export function personaForBattle(value: unknown): string | null {
+  const text = cleanPersonaText(value);
+  if (!text) return null;
+  const kept = text
+    .split("／")
+    .map((part) => part.trim())
+    .filter((part) => part !== "" && !part.startsWith("話し方"));
+  return kept.length > 0 ? kept.join(" ／ ") : null;
 }
