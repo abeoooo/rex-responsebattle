@@ -8,12 +8,13 @@ import {
   COMMANDS,
   COMMAND_NAME,
   COMMAND_OPTION_CODE,
-  buttonRoomCode,
+  buttonTarget,
   channelUrl,
   commandRoomCode,
   ephemeralReply,
   interactionUser,
   inviteMessage,
+  isDiagnosisCommand,
   ticketReply,
   verifyDiscordSignature,
 } from "../lib/discordRules.ts";
@@ -64,11 +65,27 @@ test("コマンド：入力された部屋コードを取り出せる", () => {
   assert.equal(commandRoomCode({ type: 2 }), null);
 });
 
-test("ボタン：「診断を始める」ボタンから、部屋コードを取り出せる", () => {
-  const button = (inviteMessage("K7QM", 14).data.components[0].components[0] as { custom_id: string }).custom_id;
-  assert.equal(buttonRoomCode({ type: 3, data: { custom_id: button } }), "K7QM");
-  assert.equal(buttonRoomCode({ type: 3, data: { custom_id: "other:K7QM" } }), null);
-  assert.equal(buttonRoomCode({ type: 3 }), null);
+test("コマンド：コードなしでも使える（そのチャンネルを入口として覚える使い方）", () => {
+  assert.equal(COMMANDS[0].options[0].required, false);
+  // コードを入れなかったとき、Discord は options を送ってこない
+  const noCode = { type: 2, data: { name: COMMAND_NAME } };
+  assert.equal(isDiagnosisCommand(noCode), true);
+  assert.equal(commandRoomCode(noCode), null);
+  assert.equal(isDiagnosisCommand({ type: 2, data: { name: "ほかのコマンド" } }), false);
+  assert.equal(isDiagnosisCommand({ type: 2 }), false);
+});
+
+const buttonId = (roomCode: string | null) =>
+  (inviteMessage(roomCode, 14).data.components[0].components[0] as { custom_id: string }).custom_id;
+
+test("ボタン：部屋を決めたボタンからは、その部屋コードを取り出せる", () => {
+  assert.deepEqual(buttonTarget({ type: 3, data: { custom_id: buttonId("K7QM") } }), { kind: "room", code: "K7QM" });
+  assert.equal(buttonTarget({ type: 3, data: { custom_id: "other:K7QM" } }), null);
+  assert.equal(buttonTarget({ type: 3 }), null);
+});
+
+test("ボタン：いつでも使えるボタンは、受付中のいちばん新しい部屋が行き先になる", () => {
+  assert.deepEqual(buttonTarget({ type: 3, data: { custom_id: buttonId(null) } }), { kind: "latest" });
 });
 
 test("押した人：サーバーのニックネームがあれば、それを表示名にする", () => {
@@ -102,7 +119,7 @@ test("返事：押した人への返事は、本人にだけ見えて、リン�
 });
 
 test("内緒：Discord に出す文言に、レスバだと分かる言葉が入っていない", () => {
-  const texts = JSON.stringify([COMMANDS, inviteMessage("K7QM", 14), ticketReply("https://example.com/x")]);
+  const texts = JSON.stringify([COMMANDS, inviteMessage("K7QM", 14), inviteMessage(null, 14), ticketReply("https://example.com/x")]);
   for (const word of ["レスバ", "バトル", "分身", "対戦", "口論"]) {
     assert.ok(!texts.includes(word), `Discord に出す文言に「${word}」が入っています`);
   }

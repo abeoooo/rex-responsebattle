@@ -5,10 +5,14 @@
 // 実際に Discord とやり取りする処理は app/api/discord/ にある。
 //
 // 流れ：
-//   1. 司会の人が、Discord のチャンネルで「/タイプ診断 コード:XXXX」と打つ
-//   2. そのチャンネルに「診断を始める」ボタン付きのメッセージが出る
+//   1. 司会の人が、Discord のチャンネルで「/タイプ診断」と打つ（最初に1回だけ）
+//   2. そのチャンネルに「診断を始める」ボタン付きのメッセージが出る。PC の QR は、そのチャンネルを開くものになる
 //   3. 参加者がボタンを押すと、その人にだけ見える返事で「診断へ進む」リンクが届く
 //   4. リンクを開くと、Discord の名前とアイコンが入った状態で診断が始まる（パスワードの入力は要らない）
+//
+// ボタンは2種類ある：
+//   いつでも使えるボタン   … 「/タイプ診断」で出る。押したときに受付中の、いちばん新しい部屋に入る
+//   部屋を決めたボタン     … 「/タイプ診断 コード:XXXX」で出る。その部屋にだけ入る（部屋を同時にいくつも開くとき用）
 //
 // ※ レスバ（口論バトル）のことは内緒なので、Discord に出す文言にも「分身」「レスバ」「バトル」などを入れないこと。
 
@@ -29,7 +33,9 @@ const PERMISSION_MANAGE_GUILD = "32"; // 「サーバー管理」の権限
 export const COMMAND_NAME = "タイプ診断";
 export const COMMAND_OPTION_CODE = "コード";
 
-/** ボタンに付ける目印の先頭。後ろに部屋コードを付ける（例："start:K7QM"） */
+/** いつでも使えるボタンに付ける目印 */
+const START_ANY = "start";
+/** 部屋を決めたボタンに付ける目印の先頭。後ろに部屋コードを付ける（例："start:K7QM"） */
 const START_PREFIX = "start:";
 
 /** Discord に登録するコマンドの定義 */
@@ -45,8 +51,8 @@ export const COMMANDS = [
       {
         type: OPTION_STRING,
         name: COMMAND_OPTION_CODE,
-        description: "PC の画面に出ている 4 文字のコード",
-        required: true,
+        description: "（ふだんは空でよい）この部屋だけの入口にするときに、PC の画面の 4 文字を入れる",
+        required: false,
         min_length: 4,
         max_length: 4,
       },
@@ -92,7 +98,12 @@ export async function verifyDiscordSignature(
 type Json = Record<string, unknown>;
 const asObject = (value: unknown): Json | null => (typeof value === "object" && value !== null ? (value as Json) : null);
 
-/** コマンドに入力された部屋コードを取り出す。なければ null */
+/** 打たれたのが「タイプ診断」のコマンドかどうか */
+export function isDiagnosisCommand(interaction: unknown): boolean {
+  return asObject(asObject(interaction)?.data)?.name === COMMAND_NAME;
+}
+
+/** コマンドに入力された部屋コードを取り出す。入力されていなければ null */
 export function commandRoomCode(interaction: unknown): string | null {
   const data = asObject(asObject(interaction)?.data);
   if (data?.name !== COMMAND_NAME || !Array.isArray(data.options)) return null;
@@ -100,10 +111,17 @@ export function commandRoomCode(interaction: unknown): string | null {
   return typeof option?.value === "string" ? option.value : null;
 }
 
-/** 押されたボタンの目印から、部屋コードを取り出す。「診断を始める」ボタンでなければ null */
-export function buttonRoomCode(interaction: unknown): string | null {
+/** 押されたボタンの行き先。room = 決まった部屋、latest = 受付中のいちばん新しい部屋 */
+export type ButtonTarget = { kind: "room"; code: string } | { kind: "latest" };
+
+/** 押されたボタンの目印から、行き先を取り出す。「診断を始める」ボタンでなければ null */
+export function buttonTarget(interaction: unknown): ButtonTarget | null {
   const customId = asObject(asObject(interaction)?.data)?.custom_id;
-  return typeof customId === "string" && customId.startsWith(START_PREFIX) ? customId.slice(START_PREFIX.length) : null;
+  if (customId === START_ANY) return { kind: "latest" };
+  if (typeof customId === "string" && customId.startsWith(START_PREFIX)) {
+    return { kind: "room", code: customId.slice(START_PREFIX.length) };
+  }
+  return null;
 }
 
 /**
@@ -136,8 +154,12 @@ export function ephemeralReply(content: string) {
   return { type: ResponseType.MESSAGE, data: { content, flags: FLAG_EPHEMERAL } };
 }
 
-/** チャンネルに出す、「診断を始める」ボタン付きのメッセージ */
-export function inviteMessage(roomCode: string, questionCount: number) {
+/**
+ * チャンネルに出す、「診断を始める」ボタン付きのメッセージ。
+ * roomCode が null なら、いつでも使えるボタン（押したときに受付中の部屋に入る）になる。
+ */
+export function inviteMessage(roomCode: string | null, questionCount: number) {
+  const customId = roomCode ? `${START_PREFIX}${roomCode}` : START_ANY;
   return {
     type: ResponseType.MESSAGE,
     data: {
@@ -145,7 +167,7 @@ export function inviteMessage(roomCode: string, questionCount: number) {
       components: [
         {
           type: COMPONENT_ACTION_ROW,
-          components: [{ type: COMPONENT_BUTTON, style: BUTTON_PRIMARY, label: "診断を始める", custom_id: `${START_PREFIX}${roomCode}` }],
+          components: [{ type: COMPONENT_BUTTON, style: BUTTON_PRIMARY, label: "診断を始める", custom_id: customId }],
         },
       ],
     },
