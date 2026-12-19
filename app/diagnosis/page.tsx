@@ -1,5 +1,6 @@
 // このファイルは何をするか：
-// 診断画面（/diagnosis）。プレイヤー1 → プレイヤー2 の順に、名前入力と質問への回答をしてもらう。
+// 診断画面（/diagnosis）。プレイヤー1 → プレイヤー2 の順に、名前入力と14問の質問への回答をしてもらう。
+// 質問は「とてもそう思う〜全然思わない」の4択。質問は data/questions.ts、採点は lib/diagnosis.ts にある。
 // 2人とも終わったら分身を作って保存し、紹介画面（/result）へ進む。
 //
 // 流れ: [P1 名前] → [P1 質問] → [P1 完了・交代] → [P2 名前] → [P2 質問] → [P2 完了] → /result
@@ -10,7 +11,8 @@ import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
-import { answersToAvatar, questions } from "@/data/questions";
+import { ANSWER_CHOICES, questions } from "@/data/questions";
+import { answersToAvatar } from "@/lib/diagnosis";
 import type { Avatar, PlayerIndex } from "@/types";
 
 type Step = "name" | "question" | "complete";
@@ -24,20 +26,20 @@ export default function DiagnosisPage() {
   const [player, setPlayer] = useState<PlayerIndex>(0); // 今答えているプレイヤー
   const [step, setStep] = useState<Step>("name");
   const [name, setName] = useState("");
-  const [answers, setAnswers] = useState<number[]>([]); // 今のプレイヤーの回答
+  const [answers, setAnswers] = useState<number[]>([]); // 今のプレイヤーの回答（とてもそう思う=3 / ややそう思う=1 / あまり思わない=-1 / 全然思わない=-3）
   const [firstAvatar, setFirstAvatar] = useState<Avatar | null>(null); // P1の分身
   const [secondAvatar, setSecondAvatar] = useState<Avatar | null>(null); // P2の分身
 
   const questionIndex = answers.length;
 
-  const answer = (choiceIndex: number) => {
-    const next = [...answers, choiceIndex];
+  const answer = (value: number) => {
+    const next = [...answers, value];
     if (next.length < questions.length) {
       setAnswers(next);
       return;
     }
     // このプレイヤーの回答が全部終わった → 完了画面へ
-    const avatar = answersToAvatar(name, next);
+    const avatar = answersToAvatar(name, next, questions);
     if (player === 0) setFirstAvatar(avatar);
     else setSecondAvatar(avatar);
     setStep("complete");
@@ -133,10 +135,10 @@ export default function DiagnosisPage() {
         <p className="text-sm text-zinc-500">考えすぎず、直感で選んでください。</p>
       </div>
       <div className="flex flex-col gap-3">
-        {q.choices.map((c, i) => (
+        {ANSWER_CHOICES.map((c, i) => (
           <button
-            key={i}
-            onClick={() => answer(i)}
+            key={c.value}
+            onClick={() => answer(c.value)}
             className="flex items-center gap-3 rounded-full border border-sky-500/60 px-4 py-3 text-left font-bold text-sky-400 active:bg-sky-500/20"
           >
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-sky-500/60 text-xs">
