@@ -16,7 +16,7 @@ MVPでは **1台のスマホで2人が順番に診断** します。
 1. https://nodejs.org/ を開き、**LTS（推奨版）** をダウンロードしてインストール
 2. ターミナル（Windows は「PowerShell」、Mac は「ターミナル」）を開いて確認：
    ```bash
-   node -v   # v20 以上ならOK
+   node -v   # v22.18 以上ならOK（古い場合は LTS を入れ直す）
    npm -v
    ```
 
@@ -147,3 +147,24 @@ Battle  // { avatars, turns: Turn[], winner: 0 | 1 | "draw" }
 | `npm run dev` | 開発サーバー起動 |
 | `npm run build` | 本番ビルド（PRを出す前に通るか確認） |
 | `npm run lint` | コードのチェック |
+| `npm test` | テスト（計算や質問データが壊れていないかを自動で確認） |
+
+## 8. テスト
+
+テストは「コードが思った通りに動くか」を自動で確かめる仕組みです。`tests/` フォルダに入っています。
+
+```bash
+npm test
+```
+
+✔ が並べば成功、✖ が出たら失敗です。失敗したときは、どこが違うかが日本語で表示されます。
+
+| ファイル | 何を確かめるか | いつ実行するか |
+|---|---|---|
+| `tests/questions.test.ts` | 質問データの書き間違い、ステータスが 1〜10 に収まるか | **診断の質問を書き換えたとき** |
+| `tests/battle.test.ts` | ダメージ計算・HPの推移・勝敗判定 | `lib/battle.ts` の数字を変えたとき |
+| `tests/mock.test.ts` | ダミーのレスバが本物と同じ形か | `lib/mock.ts` を変えたとき |
+
+- PR を出すと、GitHub が自動で `npm test` を実行します（CI）。❌ が付いたら「Details」を開いてエラーを読みます
+- 画面の見た目（`page.tsx` の className）を変えるだけなら、テストを書く必要はありません
+- テストを足すときは、`tests/battle.test.ts` をまねして `test("こうなるはず", () => { ... })` を増やします
