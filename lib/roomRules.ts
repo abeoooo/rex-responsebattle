@@ -18,11 +18,18 @@ const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /** 部屋の状態。waiting = 参加者を待っている、started = バトルが始まった */
 export type RoomStatus = "waiting" | "started";
 
+/** 参加者の Discord の情報（Discord でログインして参加したときだけ入る） */
+export type RoomUser = {
+  name: string; // Discord の表示名
+  iconUrl: string; // アイコン画像の URL
+};
+
 /** 部屋に参加した1人分のデータ */
 export type Participant = {
   id: string; // 参加者ごとの番号（自動で決まる）
   avatar: Avatar; // その人の分身
   joinedAt: number; // 参加した時刻（ミリ秒）
+  user: RoomUser | null; // Discord の情報。ログインなしで参加した人は null
 };
 
 /** 部屋 */

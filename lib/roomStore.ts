@@ -4,11 +4,19 @@
 //
 // 表（テーブル）は2つ：
 //   rooms        … 部屋。部屋コードと状態（waiting / started）
-//   participants … 参加者。どの部屋に、どの分身で参加したか
+//   participants … 参加者。どの部屋に、どの分身で参加したか（Discord でログインした人は、その ID・名前・アイコンも）
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Avatar } from "@/types";
-import { MAX_PLAYERS, MIN_PLAYERS_TO_START, generateRoomCode, type Participant, type Room, type RoomStatus } from "@/lib/roomRules";
+import {
+  MAX_PLAYERS,
+  MIN_PLAYERS_TO_START,
+  generateRoomCode,
+  type Participant,
+  type Room,
+  type RoomStatus,
+  type RoomUser,
+} from "@/lib/roomRules";
 
 // ---- D1（データベース）の型。使う機能だけを書いている ----
 type D1Statement = {
@@ -49,6 +57,15 @@ async function getDb(): Promise<D1> {
       ),
       db.prepare(`CREATE INDEX IF NOT EXISTS participants_room ON participants (room_code, joined_at)`),
     ]);
+
+    // あとから足した列。前に作った表には無いので、無いときだけ足す
+    //   discord_id … Discord のユーザーID（同じ人が2回参加しないようにするため）
+    //   user       … 画面に出す Discord の情報（名前とアイコンの URL）
+    const { results: columns } = await db.prepare(`SELECT name FROM pragma_table_info('participants')`).all<{ name: string }>();
+    const has = (name: string) => columns.some((column) => column.name === name);
+    if (!has("discord_id")) await db.prepare(`ALTER TABLE participants ADD COLUMN discord_id TEXT`).run();
+    if (!has("user")) await db.prepare(`ALTER TABLE participants ADD COLUMN user TEXT`).run();
+
     schemaReady = true;
   }
   return db;
@@ -78,14 +95,15 @@ export async function getRoom(code: string): Promise<Room | null> {
   if (!room) return null;
 
   const { results } = await db
-    .prepare(`SELECT id, avatar, joined_at FROM participants WHERE room_code = ? ORDER BY joined_at, rowid`)
+    .prepare(`SELECT id, avatar, joined_at, user FROM participants WHERE room_code = ? ORDER BY joined_at, rowid`)
     .bind(code)
-    .all<{ id: string; avatar: string; joined_at: number }>();
+    .all<{ id: string; avatar: string; joined_at: number; user: string | null }>();
 
   const participants: Participant[] = results.map((row) => ({
     id: row.id,
     avatar: JSON.parse(row.avatar) as Avatar,
     joinedAt: row.joined_at,
+    user: row.user ? (JSON.parse(row.user) as RoomUser) : null,
   }));
   return { code: room.code, status: room.status, maxPlayers: MAX_PLAYERS, participants };
 }
@@ -93,28 +111,45 @@ export async function getRoom(code: string): Promise<Room | null> {
 /** 参加できなかった理由。not_found = 部屋がない、started = もう始まっている、full = 満員 */
 export type JoinFailure = "not_found" | "started" | "full";
 
-/** 部屋に参加する（分身を部屋に送る） */
+/** Discord でログインして参加する人の情報 */
+export type JoinUser = RoomUser & { id: string };
+
+/**
+ * 部屋に参加する（分身を部屋に送る）。
+ * user を渡すと、Discord の情報も一緒に保存する。同じ人がもう参加していたら、新しくは追加せず、前の番号を返す。
+ */
 export async function joinRoom(
   code: string,
   avatar: Avatar,
+  user: JoinUser | null = null,
 ): Promise<{ ok: true; participantId: string } | { ok: false; reason: JoinFailure }> {
   const db = await getDb();
   const participantId = crypto.randomUUID();
+  const discordId = user?.id ?? null;
+  const userJson = user ? JSON.stringify({ name: user.name, iconUrl: user.iconUrl } satisfies RoomUser) : null;
 
-  // 「部屋が待機中」で「まだ満員でない」ときだけ追加する。
+  // 「部屋が待機中」で「まだ満員でない」（Discord の人は「まだ参加していない」も）ときだけ追加する。
   // 1つの命令にまとめているので、同時に何人来ても上限を超えない
   const result = await db
     .prepare(
-      `INSERT INTO participants (id, room_code, avatar, joined_at)
-       SELECT ?, ?, ?, ?
+      `INSERT INTO participants (id, room_code, avatar, joined_at, discord_id, user)
+       SELECT ?, ?, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM rooms WHERE code = ? AND status = 'waiting')
-         AND (SELECT COUNT(*) FROM participants WHERE room_code = ?) < ?`,
+         AND (SELECT COUNT(*) FROM participants WHERE room_code = ?) < ?
+         AND NOT EXISTS (SELECT 1 FROM participants WHERE room_code = ? AND discord_id IS NOT NULL AND discord_id = ?)`,
     )
-    .bind(participantId, code, JSON.stringify(avatar), Date.now(), code, code, MAX_PLAYERS)
+    .bind(participantId, code, JSON.stringify(avatar), Date.now(), discordId, userJson, code, code, MAX_PLAYERS, code, discordId)
     .run();
   if (result.meta.changes === 1) return { ok: true, participantId };
 
   // 追加できなかったので、理由を調べる
+  if (discordId) {
+    const existing = await db
+      .prepare(`SELECT id FROM participants WHERE room_code = ? AND discord_id = ?`)
+      .bind(code, discordId)
+      .first<{ id: string }>();
+    if (existing) return { ok: true, participantId: existing.id }; // もう参加している（2回押した・読み込み直した など）
+  }
   const room = await getRoom(code);
   if (!room) return { ok: false, reason: "not_found" };
   if (room.status !== "waiting") return { ok: false, reason: "started" };

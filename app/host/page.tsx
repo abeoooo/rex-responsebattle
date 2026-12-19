@@ -1,7 +1,8 @@
 // このファイルは何をするか：
 // PC の待機画面（/host）。会場のスクリーンに映す画面。
 // 1. 開くと部屋ができて、スマホ用の入口（QR コード）が出る
-// 2. スマホで診断を終えた人の結果（タイプ）が、右側に順に並ぶ（2秒ごとに更新、最大4人）
+// 2. スマホで診断を終えた人の結果（タイプ）が、右側に順に並ぶ（2秒ごとに更新、最大4人）。
+//    Discord でログインして参加した人は、Discord の名前とアイコンで表示する
 // 3. 開始ボタンを押すと、バトル画面（/battle）へ進む
 //
 // この画面だけは PC の横長の画面が前提（ほかの画面はスマホ縦）。
@@ -174,6 +175,9 @@ export default function HostPage() {
   );
 }
 
+/** Discord のアイコンの URL か（それ以外の場所の画像は表示しない） */
+const isDiscordIcon = (url: string) => url.startsWith("https://cdn.discordapp.com/");
+
 /** 参加者1人分のカード。participant がなければ「空いている席」を表示する */
 function ParticipantCard({ index, participant }: { index: number; participant?: Participant }) {
   if (!participant) {
@@ -184,15 +188,21 @@ function ParticipantCard({ index, participant }: { index: number; participant?: 
     );
   }
 
-  const { avatar } = participant;
+  const { avatar, user } = participant;
   const { profile } = avatar;
   const archetype = archetypeOf(profile.scores);
   return (
     <div className="flex min-h-40 flex-col justify-center gap-5 rounded-3xl border border-zinc-800 bg-zinc-900 p-6">
       <div className="flex items-center gap-3">
-        <span className={`flex size-12 shrink-0 items-center justify-center rounded-full text-xl font-black ${SLOT_COLORS[index % SLOT_COLORS.length]}`}>
-          {index + 1}
-        </span>
+        {user && isDiscordIcon(user.iconUrl) ? (
+          // Discord のアイコン。外のサイトの画像なので、Next.js の画像の仕組み（next/image）は使わず、そのまま表示する
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={user.iconUrl} alt="" className="size-12 shrink-0 rounded-full bg-zinc-800 object-cover" />
+        ) : (
+          <span className={`flex size-12 shrink-0 items-center justify-center rounded-full text-xl font-black ${SLOT_COLORS[index % SLOT_COLORS.length]}`}>
+            {index + 1}
+          </span>
+        )}
         <p className="min-w-0 flex-1 truncate text-2xl font-black">{avatar.name}</p>
         {/* タイプ（4文字）。例：ENTP */}
         <p className="shrink-0 text-4xl font-black tracking-wider">{profile.type}</p>

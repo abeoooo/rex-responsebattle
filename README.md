@@ -68,10 +68,11 @@ npm run dev
 
 ```
 PC    ：/host 待機画面（QR と、みんなの診断結果） → 開始ボタン → /battle
-スマホ：QR を読む → /join?room=部屋コード → / トップ → 診断 → 分身を部屋に送る
+スマホ：QR を読む → /join?room=部屋コード →（Discord でログイン）→ / トップ → 診断 → 分身を部屋に送る
 ```
 
 - 待機画面とスマホの画面は、レスバだとばれないように「MBTI 風の性格診断」に見せている（バトルが始まるまで内緒）。画面の文言に「分身」「レスバ」「バトル」などを入れない
+- Discord ログインは、設定（`DISCORD_CLIENT_ID` と `DISCORD_CLIENT_SECRET`）があるときだけ動く。ないときはログインなしで今まで通り遊べるので、画面の開発には要らない（くわしくは [docs/discord-login.md](docs/discord-login.md)）
 - 1つの部屋に入れるのは 4 人まで。バトルは、いまは先に参加した 2 人で行う（対戦ルールが決まるまでの仮の動き）
 - スマホから分身を部屋に送るには、`lib/roomClient.ts` の `submitAvatarToRoom(avatar)` を呼ぶ（使い方はファイルの先頭に書いてある）
 
@@ -95,6 +96,8 @@ PC    ：/host 待機画面（QR と、みんなの診断結果） → 開始ボ
 | `app/api/rooms/` | 部屋の API（作る・見る・参加する・始める） | 経験者 |
 | `lib/roomStore.ts` / `lib/roomRules.ts` | 部屋の保存（データベース）と、部屋のルール（人数など） | 経験者 |
 | `lib/roomClient.ts` | 画面から部屋を使うための関数 | 経験者 |
+| `app/api/auth/` / `lib/authServer.ts` / `lib/authRules.ts` | Discord ログイン（名前とアイコンをもらう） | 経験者 |
+| `lib/authClient.ts` | 画面からログイン中の人（名前・アイコン）を調べる関数 | 経験者 |
 | `types/index.ts` | 型定義（Avatar / Turn / Battle） | 経験者（変えるときは全員に共有） |
 | `context/GameContext.tsx` | 画面をまたいでデータを保持する仕組み | 経験者 |
 
