@@ -53,3 +53,34 @@ jobs:
       - name: Cloudflare 用にビルドして公開
         if: steps.ready.outputs.ok == 'true'
         run: npm run deploy
+
+      # 公開に失敗したときだけ、Discord に知らせる（成功したときは PR のマージ通知で十分なので送らない）。
+      # DISCORD_WEBHOOK_URL が未登録なら何もしない
+      - name: 失敗を Discord に通知
+        if: failure()
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_TITLE: ${{ github.event.head_commit.message }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "DISCORD_WEBHOOK_URL が未設定なのでスキップ"
+            exit 0
+          fi
+          jq -n \
+            --arg url "$RUN_URL" \
+            --arg commit "$(printf '%s' "$COMMIT_TITLE" | head -n 1)" \
+            --arg repo "$REPO" \
+            '{
+              username: "GitHub",
+              allowed_mentions: { parse: [] },
+              embeds: [{
+                title: "❌ Cloudflare への公開に失敗しました",
+                url: $url,
+                description: ("公開先は前の内容のままです。タイトルを押すとエラーの中身が見られます。\n" + ($commit | .[0:200])),
+                color: 15548997,
+                footer: { text: $repo }
+              }]
+            }' \
+          | curl -sS --fail -H "Content-Type: application/json" -d @- "$WEBHOOK"
