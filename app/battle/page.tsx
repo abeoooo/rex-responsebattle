@@ -9,6 +9,9 @@
 //   プロフィール（components/ProfilePanel.tsx）も開ける。投稿のアイコンや名前を押しても、その人のプロフィールが開く
 // 発言のいいね・リポスト・表示回数は、投稿した瞬間は0で、そこから不規則な間隔でまとめて増えていく（1 → 3 → 7 のように）。
 // 全部終わったら、右下の「結果を見る」で勝敗画面（/winner）へ進む。
+// PC の待機画面から始めたレスバ（部屋のレスバ）は、終わったあと投票で勝者を決める。押し忘れても投票できるように、
+// 最後の発言が出てから AUTO_VOTE_DELAY_MS たつと、どの端末も自動で勝敗画面（投票）へ進む。ボタンも「投票する」にする。
+// PC で見ているとき（右の列があるとき）は、観客がスマホで見に来られる QR コードを右の列に出す（/watch）。
 // レスバに出るのは2〜4人。3〜4人のときは乱戦で、発言ごとに「言い返した相手」（turn.target）への返信として出す。
 // 「自分」（ホームの左上のアイコン・通知・いいね欄）は、プレイヤー1 として見せる。
 // PC の待機画面から始めたときは、受け取ったレスバを部屋にも送る（lib/sharedBattle.ts）。部屋に参加したスマホは、
@@ -20,7 +23,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import CommunityNote from "@/components/CommunityNote";
 import { AdPostView, FillerPost, SimplePost } from "@/components/FillerPost";
@@ -65,6 +68,17 @@ import { agoLabel, isSameBattle, type PastBattle } from "@/lib/pastBattles";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const WATCH_POLL_MS = 1000; // スマホが、PC がスレッドを開いたかを見に行く間隔
+const AUTO_VOTE_DELAY_MS = 5000; // 部屋のレスバで、最後の発言が出てから自動で投票画面へ進むまでの時間
+
+/** useSyncExternalStore 用。sessionStorage と URL は、この画面を開いているあいだは変わらないので、見張らなくてよい */
+const noSubscribe = () => () => {};
+/** 投票する部屋のコード。スマホは見ている部屋、PC は待機画面から始めた部屋（見本のバトルは部屋を使わないので null） */
+const voteRoomCode = () => getWatchRoomCode() ?? (new URLSearchParams(window.location.search).has("demo") ? null : getBattleRoomCode());
+/** PC のときだけ、観客がスマホで見に来る入口（/watch）の URL */
+const watchUrlForPc = () => {
+  const code = getWatchRoomCode() ? null : voteRoomCode();
+  return code ? `${window.location.origin}/watch?room=${code}` : null;
+};
 /** いまの時刻。画面を押したときの処理（go）から使う（描画中には呼ばない） */
 const clockNow = () => Date.now();
 const HANDLES = PLAYER_HANDLES; // 分身の @ID（プレイヤー1〜4。lib/players.ts）
@@ -204,6 +218,9 @@ function OpeningComposer({ name, onSubmit }: { name: string; onSubmit: (text: st
 export default function BattlePage() {
   const router = useRouter();
   const { avatars, opening, battle, loaded, setOpening, setBattle } = useGame();
+  // 部屋のレスバか（終わったら投票）。sessionStorage を読むので、ブラウザで開いてから確かめる（サーバーでは null）
+  const voteRoom = useSyncExternalStore(noSubscribe, voteRoomCode, () => null);
+  const watchUrl = useSyncExternalStore(noSubscribe, watchUrlForPc, () => null);
   const [error, setError] = useState<string | null>(null);
   // ほかの人たちの今までのレスバ（タイムラインに流す）。取れなくても画面は普通に出す
   const [pastFetched, setPastFetched] = useState<{ at: number; list: PastBattle[] }>({ at: 0, list: [] });
@@ -328,6 +345,14 @@ export default function BattlePage() {
       }
     })();
   }, [threadAt, serverOffset]);
+
+  // 部屋のレスバ：最後の発言が出てから少したったら、自動で投票画面へ進む（押し忘れて投票できない人をなくす）
+  const allShown = !!battle && battle.turns.length >= ROUNDS * 2 && shown >= battle.turns.length;
+  useEffect(() => {
+    if (!voteRoom || !allShown) return;
+    const timer = setTimeout(() => router.push("/winner"), AUTO_VOTE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [voteRoom, allShown, router]);
 
   // いいね等を伸ばすため、少しずつ時刻を進める（最後の発言が伸びきったら止める）
   const lastAppeared = appearedAt.at(-1);
@@ -1189,7 +1214,7 @@ export default function BattlePage() {
                 onClick={() => router.push("/winner")}
                 className="pointer-events-auto rounded-full bg-[#1d9bf0] px-6 py-3.5 text-[15px] font-bold text-white shadow-lg shadow-black/50 active:bg-[#1a8cd8]"
               >
-                結果を見る
+                {voteRoom ? "投票する" : "結果を見る"}
               </button>
             ) : (
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#1d9bf0] text-3xl font-light text-white shadow-lg shadow-black/50">
@@ -1230,6 +1255,7 @@ export default function BattlePage() {
           onMoreTrends={() => go({ name: "explore" })}
           users={sideUsers}
           onMoreUsers={() => go({ name: "explore" })}
+          watchUrl={watchUrl}
         />
       </div>
     {menuMeta && (

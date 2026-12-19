@@ -1,12 +1,13 @@
 // このファイルは何をするか：
 // バトル画面をパソコンで見たときだけ出す、左右の列（SNSのパソコン版の見た目）。
 //   LeftSidebar  … 左の列。アプリ名、文字つきのナビゲーション、「ポストする」（終わったら「結果を見る」）ボタン、自分のアカウント
-//   RightSidebar … 右の列。検索ボックス、いま話題のトレンド、おすすめユーザー
+//   RightSidebar … 右の列。検索ボックス、（部屋のレスバなら）スマホで見る・投票する QR、いま話題のトレンド、おすすめユーザー
 // スマホでは出さない（app/battle/page.tsx 側で hidden md:flex などをつけて切り替える）。
 
 "use client";
 
 import FollowButton from "@/components/FollowButton";
+import QrCode from "@/components/QrCode";
 import UserIcon from "@/components/UserIcon";
 import type { Trend } from "@/components/timelineFillers";
 
@@ -94,8 +95,10 @@ export function RightSidebar({
   onMoreTrends,
   users,
   onMoreUsers,
+  watchUrl = null,
   className = "",
 }: {
+  watchUrl?: string | null; // 観客がスマホで見に来る入口（/watch）。あれば QR を出す（PC の待機画面から始めたレスバだけ）
   trends: Trend[]; // 上から1位、2位…（5件くらい）
   onTrend: (trend: Trend) => void; // トレンドを押したとき
   onMoreTrends: () => void; // 「さらに表示」（見つける画面へ）
@@ -112,6 +115,17 @@ export function RightSidebar({
         </svg>
         検索
       </div>
+
+      {/* スマホで見る・投票する（会場の観客が、途中からでも入れるように） */}
+      {watchUrl && (
+        <section className="flex items-center gap-4 rounded-2xl border border-[#2f3336] p-4">
+          <QrCode url={watchUrl} size={110} label="スマホで見るための QR コード" />
+          <div className="min-w-0 leading-6">
+            <p className="text-[17px] font-extrabold">📱 スマホで見る</p>
+            <p className="text-[14px] text-[#71767b]">読み取ると、このスレがスマホにも出ます。終わったら勝者を投票で決めよう</p>
+          </div>
+        </section>
+      )}
 
       {/* いま話題のトレンド */}
       <section className="overflow-hidden rounded-2xl border border-[#2f3336]">

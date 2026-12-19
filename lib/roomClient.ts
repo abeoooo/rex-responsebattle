@@ -10,6 +10,10 @@
 //
 // 失敗したとき（満員・もう始まっている など）は、日本語のメッセージ付きのエラーが投げられる:
 //   try { await submitAvatarToRoom(avatar); } catch (e) { alert((e as Error).message); }
+//
+// レスバのあとの投票（勝敗画面 /winner が使う）:
+//   fetchVote(code) で投票の様子を見る → スマホは sendVote(code, プレイヤーの番号) で票を入れる
+//   → PC は closeVote(code) で早めに締め切れる（締め切り時刻になると、自動で締め切られる）
 
 import type { Avatar } from "@/types";
 import type { PastPerson, Room } from "@/lib/roomRules";
@@ -19,6 +23,8 @@ const ROOM_CODE_KEY = "rex-room-code"; // スマホが参加しようとして�
 const PARTICIPANT_ID_KEY = "rex-participant-id"; // 参加したあとにもらう、自分の番号
 const BATTLE_ROOM_KEY = "rex-battle-room-code"; // PC がいまレスバをしている部屋のコード（スマホにレスバを渡すため）
 const WATCH_ROOM_KEY = "rex-watch-room-code"; // スマホが見ているレスバの部屋のコード（PC の進み具合に合わせるため）
+const VOTER_ID_KEY = "rex-voter-id"; // 投票に使う、この端末の番号（1つの端末につき1票にするため）
+const VOTE_TIMEOUT_MS = 8000; // 投票の様子を見に行って、返事を待つ長さ
 
 /** API を呼んで、失敗したら日本語メッセージ付きのエラーを投げる */
 async function callApi<T>(path: string, init?: RequestInit): Promise<T> {
@@ -167,3 +173,68 @@ export async function submitAvatarToRoom(avatar: Avatar): Promise<void> {
   });
   sessionStorage.setItem(PARTICIPANT_ID_KEY, participantId);
 }
+
+// ===== レスバのあとの投票（勝敗画面 /winner が使う） =====
+
+/** 投票の様子。closesAt は締め切りの時刻を「この端末の時計」に直したもの（まだ決まっていなければ null） */
+export type VoteView = {
+  closed: boolean;
+  closesAt: number | null;
+  total: number; // 入った票の数
+  counts: number[] | null; // プレイヤーごとの票の数（締め切ったあとだけ）
+  myChoice: number | null; // この端末が入れたプレイヤー
+  opening: string; // 部屋のレスバの最初のつぶやき
+};
+
+/** 投票に使う、この端末の番号。なければ作って覚える（タブを閉じても同じ番号を使う） */
+export function getVoterId(): string {
+  try {
+    const saved = localStorage.getItem(VOTER_ID_KEY);
+    if (saved) return saved;
+  } catch {
+    // 覚えられない設定のブラウザ。毎回新しい番号になるが、投票はできる
+  }
+  // crypto.randomUUID は https でしか使えない（PC の IP アドレスで開いたスマホでは無い）ので、そのときは Math.random で作る
+  const id =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+  try {
+    localStorage.setItem(VOTER_ID_KEY, id);
+  } catch {
+    // 上と同じ
+  }
+  return id;
+}
+
+/** 投票の様子を見る。部屋にレスバがまだなければ null */
+export async function fetchVote(code: string): Promise<VoteView | null> {
+  const sentAt = Date.now();
+  // 電波が悪くて返事が来ないまま待ち続けないように、VOTE_TIMEOUT_MS で打ち切る（失敗として扱い、次の回でやり直す）
+  const signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(VOTE_TIMEOUT_MS) : undefined;
+  const data = await callApi<({ ready: true; serverNow: number; closesAt: number | null } & Omit<VoteView, "closesAt">) | { ready: false }>(
+    `/api/rooms/${encodeURIComponent(code)}/vote?voter=${encodeURIComponent(getVoterId())}`,
+    { signal },
+  );
+  if (!data.ready) return null;
+  const offset = estimateServerOffset(sentAt, Date.now(), data.serverNow);
+  return {
+    closed: data.closed,
+    closesAt: data.closesAt === null ? null : data.closesAt - offset,
+    total: data.total,
+    counts: data.counts,
+    myChoice: data.myChoice,
+    opening: data.opening,
+  };
+}
+
+/** 票を入れる（スマホ）。締め切るまでは入れ直せる */
+export const sendVote = (code: string, choice: number) =>
+  callApi<{ ok: true }>(`/api/rooms/${encodeURIComponent(code)}/vote`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ voterId: getVoterId(), choice }),
+  });
+
+/** 投票を締め切る（PC の「今すぐ結果発表」） */
+export const closeVote = (code: string) => callApi<{ ok: true }>(`/api/rooms/${encodeURIComponent(code)}/vote`, { method: "PATCH" });
