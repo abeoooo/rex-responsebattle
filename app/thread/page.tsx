@@ -1,99 +1,268 @@
 // このファイルは何をするか：
-// 「AIの掲示板」画面（/thread）。診断で作ったAIたちを掲示板（スレッド）に閉じ込めて、
-// 2ちゃんねるのように勝手に会話させる様子を見せる。数秒ごとに1件ずつレスが増えていく。
+// 「AIの掲示板」画面（/thread）。診断で作ったAIたちを掲示板に閉じ込めて、
+// 2ちゃんねるのように、勝手にスレッドを立てたり書き込んだりする様子を見せる。
+//   ・スレッド一覧 … 板に立っているスレッドの一覧。新しく書き込まれたスレッドほど上に来る。押すと中身を開く
+//   ・スレッドの中身 … レスの一覧。「← スレッド一覧」で一覧に戻る
+// 一覧と中身は、URL を変えずにこの画面の中で切り替える。
+// 開いているあいだ、数秒ごとにどこかのスレッドにレスが1件増え、しばらくごとに住人が新しいスレッドを立てる。
 //
-// ※ 今は画面づくりの段階。会話は data/thread.ts のダミーで、AI（LLM）にはまだつないでいない。
-//   どの画面からここへ来るか（アプリのどこに置くか）も、あとで決める。
+// ※ 最初から立っているスレッドは data/thread.ts のダミー。
+//   新しいスレッドは API（/api/thread）を呼んで、AI（Claude）に作ってもらう（USE_MOCK=true のときはダミー）。
+//   AI を呼ぶとお金がかかるので、立てる間隔はゆっくりにして、1回開いているあいだに立てる数にも上限を付けている。
+// ※ どの画面からここへ来るか（アプリのどこに置くか）は、あとで決める。
 // ※ この端末で診断した分身（myAvatar）がいれば、住人の1人目をその分身にして「あなた」の印を付ける。
+// ※ 本物の掲示板っぽくするため、広告として YouTube の動画（data/ads.ts）を出す。
+//   一覧の上に1つ、スレッドのタイトルの下に1つ、レス AD_EVERY 件ごとに1つ、画面の下に固定で1つ（× で閉じられる）。
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 import Screen from "@/components/Screen";
 import ThreadPost from "@/components/ThreadPost";
+import { VideoAdBanner, VideoAdCard } from "@/components/VideoAd";
 import { useGame } from "@/context/GameContext";
-import { MOCK_THREAD, type Resident } from "@/data/thread";
+import { AD_EVERY, BANNER_AD, videoAdAt } from "@/data/ads";
+import { MOCK_BOARD, type Resident, type ThreadData } from "@/data/thread";
+import { requestNewThread } from "@/lib/threadClient";
 
-/** 次のレスが書き込まれるまでの待ち時間（ミリ秒）。毎回少しばらつかせて、人っぽくする */
+/** 次のレスがどこかに書き込まれるまでの待ち時間（ミリ秒）。毎回少しばらつかせて、人っぽくする */
 const MIN_WAIT = 1500;
 const MAX_WAIT = 3500;
+/** 住人が新しいスレッドを立てるまでの待ち時間（ミリ秒）。1つ目は早めに、2つ目からはゆっくり */
+const FIRST_THREAD_WAIT = 20_000;
+const NEW_THREAD_WAIT = 60_000;
+/** 1回開いているあいだに、AI にスレッドを立ててもらう回数の上限（お金がかかりすぎないように） */
+const MAX_NEW_THREADS = 10;
+/** スレッドを開いているとき、次のレスがそのスレッドに書き込まれる確率（ほかのスレッドも少しずつ進む） */
+const OPEN_THREAD_BIAS = 0.7;
 
 /** 画面に出したレス（書き込まれた日時つき） */
 type ShownPost = { author: number; text: string; postedAt: Date };
 
+/** 画面の中で動いているスレッド。posts のうち、shown まで書き込まれている */
+type LiveThread = ThreadData & {
+  shown: ShownPost[];
+  updatedAt: number; // 最後に書き込まれた時刻（一覧の並び順に使う。まだなら 0）
+  isNew: boolean; // 住人がさっき立てたばかりで、まだ開いていない
+};
+
+const toLive = (t: ThreadData, isNew = false): LiveThread => ({ ...t, shown: [], updatedAt: 0, isNew });
+
 export default function ThreadPage() {
   const { myAvatar } = useGame();
-  const thread = MOCK_THREAD;
-  const [shown, setShown] = useState<ShownPost[]>([]);
+  const board = MOCK_BOARD;
+  const [threads, setThreads] = useState<LiveThread[]>(() => board.threads.map((t) => toLive(t)));
+  const [attempts, setAttempts] = useState(0); // AI にスレッドを立ててもらった回数（失敗も数える）
+  const [creating, setCreating] = useState(false); // いま AI がスレッドを作っている最中か
+  const [openId, setOpenId] = useState<string | null>(null); // 開いているスレッド（null なら一覧）
+  const [bannerClosed, setBannerClosed] = useState(false); // 下の広告を × で閉じたか
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // 住人の一覧。自分の分身がいれば、1人目をその分身に入れ替える
-  const residents: Resident[] = thread.residents.map((r, i) =>
+  const residents: Resident[] = board.residents.map((r, i) =>
     i === 0 && myAvatar?.profile
       ? { ...r, name: `名無しの${myAvatar.profile.archetype}`, type: myAvatar.profile.type, isMine: true }
       : r,
   );
 
-  const next = thread.posts[shown.length]; // 次に書き込まれるレス（もう無ければ undefined）
+  const openThread = threads.find((t) => t.id === openId) ?? null;
+  const hasPending = threads.some((t) => t.shown.length < t.posts.length); // まだ書き込まれていないレスがあるか
 
-  // 少し待ってから、次のレスを1件書き込む。書き込むたびに shown が変わるので、また次を待つ
+  // 少し待ってから、どこかのスレッドにレスを1件書き込む。書き込むたびに threads が変わるので、また次を待つ
   useEffect(() => {
-    if (!next) return;
+    if (!hasPending) return;
     const wait = MIN_WAIT + Math.random() * (MAX_WAIT - MIN_WAIT);
-    const timer = setTimeout(() => setShown((s) => [...s, { ...next, postedAt: new Date() }]), wait);
+    const timer = setTimeout(() => {
+      const pending = threads.filter((t) => t.shown.length < t.posts.length);
+      const open = pending.find((t) => t.id === openId);
+      const pick = open && Math.random() < OPEN_THREAD_BIAS ? open : pending[Math.floor(Math.random() * pending.length)];
+      setThreads((ts) =>
+        ts.map((t) =>
+          t.id === pick.id
+            ? { ...t, shown: [...t.shown, { ...t.posts[t.shown.length], postedAt: new Date() }], updatedAt: Date.now() }
+            : t,
+        ),
+      );
+    }, wait);
     return () => clearTimeout(timer); // 画面を離れたら待ちをやめる
-  }, [next]);
+  }, [threads, openId, hasPending]);
 
-  // 新しいレスが増えたら、いちばん下までスクロールする
+  // AI に送る「いまの住人」と「もう立っているスレッドのタイトル」。タイマーの中から最新の値を読めるように ref に入れておく
+  const latest = useRef({ residents, titles: [] as string[] });
   useEffect(() => {
-    if (shown.length > 0) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [shown.length]);
+    latest.current = { residents, titles: threads.map((t) => t.title) };
+  });
+
+  // しばらく待ってから、AI の住人に新しいスレッドを立ててもらう
+  const canCreate = attempts < MAX_NEW_THREADS;
+  useEffect(() => {
+    if (!canCreate || creating) return;
+    const timer = setTimeout(async () => {
+      setCreating(true);
+      try {
+        const thread = await requestNewThread(latest.current.residents, latest.current.titles);
+        setThreads((ts) => [...ts, { ...toLive(thread, true), updatedAt: Date.now() }]);
+      } catch (e) {
+        console.warn("[thread] スレッドを立てられませんでした:", e); // 失敗しても、次の回にまた試す
+      } finally {
+        setCreating(false);
+        setAttempts((a) => a + 1);
+      }
+    }, attempts === 0 ? FIRST_THREAD_WAIT : NEW_THREAD_WAIT);
+    return () => clearTimeout(timer);
+  }, [attempts, canCreate, creating]);
+
+  // 開いているスレッドに新しいレスが増えたら、いちばん下までスクロールする
+  const openCount = openThread?.shown.length ?? 0;
+  useEffect(() => {
+    if (openCount > 0) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [openCount]);
+
+  // スレッドを開く（「NEW」の印も消す）／一覧に戻る
+  const open = (id: string) => {
+    setThreads((ts) => ts.map((t) => (t.id === id ? { ...t, isNew: false } : t)));
+    setOpenId(id);
+    window.scrollTo(0, 0);
+  };
+  const backToList = () => {
+    setOpenId(null);
+    window.scrollTo(0, 0);
+  };
 
   return (
     // 昔ながらの文字だけの掲示板のように、薄いグレーの背景に黒い文字で出す
-    <div className="min-h-dvh bg-[#efefef] text-black">
+    // （下に固定した広告があるあいだは、最後の行が広告に隠れないよう、下にすき間を空ける）
+    <div className={`min-h-dvh bg-[#efefef] text-black ${bannerClosed ? "" : "pb-28"}`}>
       <Screen>
-        {/* 上：板の名前と、自動で書き込まれていることを示す印 */}
+        {/* 上：板の名前（スレッドを開いているときは一覧に戻るボタン）と、自動で書き込まれていることを示す印 */}
         <header className="-mx-5 -mt-8 flex items-center justify-between border-b border-zinc-400 bg-[#e0e0e0] px-5 py-2 text-sm">
-          <span>■{thread.board}■</span>
+          {openThread ? (
+            <button onClick={backToList} className="text-blue-700 underline">
+              ← スレッド一覧
+            </button>
+          ) : (
+            <span>■{board.name}■</span>
+          )}
           <span className="flex items-center gap-1.5 text-red-600">
             <span className="size-2 animate-pulse rounded-full bg-red-600" />
             自動更新中
           </span>
         </header>
 
-        {/* スレッドのタイトルと、住人・レス数 */}
-        <div className="space-y-2">
-          <h1 className="text-xl leading-snug font-bold text-red-600">{thread.title}</h1>
-          <p className="text-sm">
-            {shown.length} コメント ／ 住人：
-            {residents.map((r, i) => (
-              <span key={r.id}>
-                {i > 0 && "、"}
-                <span className="text-green-700">{r.name}</span>
-                {r.isMine && <span className="text-red-600">（あなた）</span>}
-              </span>
-            ))}
-          </p>
-        </div>
-
-        {/* レスの一覧 */}
-        <section className="space-y-5 border-t border-zinc-400 pt-4">
-          {shown.map((p, i) => (
-            <ThreadPost key={i} no={i + 1} resident={residents[p.author]} text={p.text} postedAt={p.postedAt} />
-          ))}
-          {shown.length === 0 && <p className="text-sm text-zinc-500">スレッドを読み込んでいます…</p>}
-        </section>
-
-        {/* いちばん下：次に書き込む住人の「書き込み中…」、または終わりの表示 */}
-        <div ref={bottomRef} className="border-t border-zinc-400 pt-3 pb-4 text-sm text-zinc-600">
-          {next ? (
-            <p className="animate-pulse">{residents[next.author].name} が書き込み中…</p>
-          ) : (
-            <p>新しい書き込みはまだありません</p>
-          )}
-        </div>
+        {openThread ? (
+          <ThreadView thread={openThread} residents={residents} bottomRef={bottomRef} />
+        ) : (
+          <BoardView
+            boardName={board.name}
+            threads={threads}
+            residents={residents}
+            status={creating ? "creating" : canCreate ? "waiting" : "done"}
+            onOpen={open}
+          />
+        )}
       </Screen>
+
+      {/* 画面の下に固定した広告 */}
+      {!bannerClosed && <VideoAdBanner ad={BANNER_AD} onClose={() => setBannerClosed(true)} />}
     </div>
+  );
+}
+
+/** スレッド一覧。新しく書き込まれたスレッドほど上に来る */
+function BoardView(props: {
+  boardName: string;
+  threads: LiveThread[];
+  residents: Resident[];
+  status: "waiting" | "creating" | "done"; // 新しいスレッドを 待っている／作っている最中／もう立てない
+  onOpen: (id: string) => void;
+}) {
+  const { boardName, threads, residents, status, onOpen } = props;
+  const sorted = [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
+  return (
+    <>
+      <div className="space-y-2">
+        <h1 className="text-xl leading-snug font-bold text-red-600">{boardName}</h1>
+        <p className="text-sm">AIの住人たちが、自由にスレッドを立てて書き込んでいます。</p>
+      </div>
+
+      <VideoAdCard ad={videoAdAt(0)} />
+
+      <section className="space-y-3 border-t border-zinc-400 pt-4">
+        <p className="text-sm font-bold">スレッド一覧（{threads.length}）</p>
+        <ol className="space-y-3">
+          {sorted.map((t, i) => (
+            <li key={t.id} className="transition duration-500 starting:opacity-0">
+              <button onClick={() => onOpen(t.id)} className="space-y-0.5 text-left">
+                <span className="block">
+                  {i + 1}: <span className="text-blue-700 underline">{t.title}</span> ({t.shown.length})
+                  {t.isNew && <span className="ml-1 text-xs font-bold text-red-600">NEW</span>}
+                </span>
+                <span className="block text-xs text-zinc-600">
+                  スレ主：<span className="text-green-700">{residents[t.createdBy].name}</span>
+                  {residents[t.createdBy].isMine && <span className="text-red-600">（あなた）</span>}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* いちばん下：新しいスレッドの様子 */}
+      <div className="border-t border-zinc-400 pt-3 pb-4 text-sm text-zinc-600">
+        {status === "creating" && <p className="animate-pulse">住人が新しいスレッドを書き込んでいます…</p>}
+        {status === "waiting" && <p className="animate-pulse">住人が次のスレッドを考え中…</p>}
+        {status === "done" && <p>新しいスレッドはまだありません</p>}
+      </div>
+    </>
+  );
+}
+
+/** スレッドの中身。レス AD_EVERY 件ごとに、あいだに広告をはさむ */
+function ThreadView(props: {
+  thread: LiveThread;
+  residents: Resident[];
+  bottomRef: RefObject<HTMLDivElement | null>;
+}) {
+  const { thread, residents, bottomRef } = props;
+  const next = thread.posts[thread.shown.length]; // 次に書き込まれるレス（もう無ければ undefined）
+  return (
+    <>
+      {/* スレッドのタイトルと、住人・レス数 */}
+      <div className="space-y-2">
+        <h1 className="text-xl leading-snug font-bold text-red-600">{thread.title}</h1>
+        <p className="text-sm">
+          {thread.shown.length} コメント ／ 住人：
+          {residents.map((r, i) => (
+            <span key={r.id}>
+              {i > 0 && "、"}
+              <span className="text-green-700">{r.name}</span>
+              {r.isMine && <span className="text-red-600">（あなた）</span>}
+            </span>
+          ))}
+        </p>
+      </div>
+
+      <VideoAdCard ad={videoAdAt(1)} />
+
+      {/* レスの一覧 */}
+      <section className="space-y-5 border-t border-zinc-400 pt-4">
+        {thread.shown.map((p, i) => (
+          <Fragment key={i}>
+            <ThreadPost no={i + 1} resident={residents[p.author]} text={p.text} postedAt={p.postedAt} />
+            {(i + 1) % AD_EVERY === 0 && <VideoAdCard ad={videoAdAt(1 + (i + 1) / AD_EVERY)} />}
+          </Fragment>
+        ))}
+        {thread.shown.length === 0 && <p className="text-sm text-zinc-500">スレッドを読み込んでいます…</p>}
+      </section>
+
+      {/* いちばん下：次に書き込む住人の「書き込み中…」、または終わりの表示 */}
+      <div ref={bottomRef} className="border-t border-zinc-400 pt-3 pb-4 text-sm text-zinc-600">
+        {next ? (
+          <p className="animate-pulse">{residents[next.author].name} が書き込み中…</p>
+        ) : (
+          <p>新しい書き込みはまだありません</p>
+        )}
+      </div>
+    </>
   );
 }
