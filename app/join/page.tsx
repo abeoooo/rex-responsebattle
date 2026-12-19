@@ -91,34 +91,34 @@ export default function JoinPage() {
   }, [login, router]);
 
   return (
-    <div className="min-h-dvh bg-black text-white">
+    <div className="min-h-dvh bg-white text-zinc-900 dark:bg-black dark:text-white">
       <Screen>
         <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
           {error ? (
             <>
               <p className="text-5xl">🚪</p>
               <p className="text-lg font-bold">{error}</p>
-              <p className="text-sm text-zinc-400">PC の画面をもう一度確認してください。</p>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">PC の画面をもう一度確認してください。</p>
             </>
           ) : login ? (
             <>
               <p className="text-5xl">👋</p>
               <p className="text-2xl font-black">Discord でログイン</p>
-              <p className="leading-relaxed text-zinc-300">
+              <p className="leading-relaxed text-zinc-600 dark:text-zinc-300">
                 診断の結果に、名前とアイコンを表示します。
                 <br />
                 プロフィールの情報は、診断の参考にします。
               </p>
-              {loginFailed && <p className="text-sm font-bold text-rose-300">ログインできませんでした。もう一度お試しください。</p>}
+              {loginFailed && <p className="text-sm font-bold text-rose-600 dark:text-rose-300">ログインできませんでした。もう一度お試しください。</p>}
               {/* ふつうのリンクにしている。スマホでは Discord のアプリを開くリンク、PC ではブラウザのログイン画面のリンク */}
-              <a href={login.app ?? login.web} className="mt-2 w-full rounded-full bg-white py-4 font-bold text-black active:bg-zinc-300">
+              <a href={login.app ?? login.web} className="mt-2 w-full rounded-full bg-zinc-900 py-4 font-bold text-white active:bg-zinc-700 dark:bg-white dark:text-black dark:active:bg-zinc-300">
                 Discord でログインする
               </a>
               {login.app ? (
                 <>
                   <p className="text-sm text-zinc-500">Discord のアプリが開きます。「認証」を押すと、診断に進みます。</p>
                   {/* アプリが入っていない・開かなかったとき用。ブラウザのログイン画面へ進む */}
-                  <a href={login.web} className="text-sm text-zinc-400 underline">
+                  <a href={login.web} className="text-sm text-zinc-500 dark:text-zinc-400 underline">
                     アプリが開かないときは、こちら（ブラウザでログイン）
                   </a>
                 </>

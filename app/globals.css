@@ -1,8 +1,34 @@
 /* このファイルは何をするか：全画面共通のスタイル（Tailwind の読み込みと背景色・文字色）。 */
 @import "tailwindcss";
 
+/*
+  「dark:」を付けたスタイルが効く条件。
+  スマホ（指で操作する画面）で、本体の設定が「ダーク」のときだけ暗い画面にする。
+  パソコン（マウスで操作する画面）は、本体の設定にかかわらず、いつも明るい画面にする。
+*/
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) and (pointer: coarse) {
+    @slot;
+  }
+}
+
+:root {
+  color-scheme: light;
+}
+
 body {
   background: #fafafa;
   color: #18181b;
   font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+}
+
+/* スマホが「ダーク」の設定のとき：画面の端（引っぱったときに見える部分）も黒にする */
+@media (prefers-color-scheme: dark) and (pointer: coarse) {
+  :root {
+    color-scheme: dark;
+  }
+  body {
+    background: #000;
+    color: #fafafa;
+  }
 }
