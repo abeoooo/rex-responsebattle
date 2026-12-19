@@ -13,8 +13,8 @@ import { useEffect, useState } from "react";
 import { dataSummary } from "@/lib/summary";
 import type { Battle } from "@/types";
 
-/** 最後のレスが出てから、コミュニティーノートを出すまでの時間（ミリ秒） */
-const SHOW_DELAY_MS = 5000;
+/** 最後のレスが出てから、コミュニティーノートを出すまでの時間（ミリ秒）。バトル画面の投票の欄も、これに合わせて出す */
+export const SHOW_DELAY_MS = 5000;
 
 type Vote = "はい" | "少し" | "いいえ";
 

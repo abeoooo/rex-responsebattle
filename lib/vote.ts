@@ -12,7 +12,7 @@ import { TURN_INTERVAL_MS } from "./sharedBattle.ts";
 import type { PlayerIndex, Turn } from "@/types";
 
 /** 最後の発言が出てから、投票を締め切るまでの時間 */
-export const VOTE_DURATION_MS = 40_000;
+export const VOTE_DURATION_MS = 60_000; // 発言を読み返しながら投票できるように、長めにとる
 
 /** 勝者の決まり方。votes = 票の数、votes_hp = 同票だったので残りHP、hp = 票がなかったので残りHP */
 export type VoteReason = "votes" | "votes_hp" | "hp";
