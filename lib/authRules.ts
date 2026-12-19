@@ -147,6 +147,30 @@ export async function verifySession(token: string | null, secret: string, nowMs:
   return { id: user.id, name: user.name, iconUrl: user.iconUrl };
 }
 
+// ===== ログインの合言葉（state） =====
+//
+// ログインを始めるときに Discord へ渡し、戻ってきたときに同じものが返ってくる文字列。
+// 「このサーバーが始めたログインか」を確かめるのと、ログインのあとに戻る先（next）を運ぶのに使う。
+// ブラウザの Cookie には頼らない。スマホでは、Discord のアプリで「認証」を押したあと、
+// 始めたときとは別のブラウザ（別のタブ）に戻ってくることがあり、Cookie が届かないため。
+
+/** ログインの途中でいられる時間（10分） */
+export const OAUTH_STATE_MAX_AGE_SEC = 60 * 10;
+
+const OAUTH_STATE_PURPOSE = "rex-oauth-state-v1";
+
+/** 合言葉を作る。中に、ログインのあとに戻る先（next）を入れておく */
+export function signOAuthState(next: string, secret: string, nowMs: number = Date.now()): Promise<string> {
+  return signPayload({ n: safeNextPath(next), e: nowMs + OAUTH_STATE_MAX_AGE_SEC * 1000 }, secret, OAUTH_STATE_PURPOSE);
+}
+
+/** 合言葉を確かめて、戻る先を返す。署名が合わない・期限切れなら null */
+export async function verifyOAuthState(token: string | null, secret: string, nowMs: number = Date.now()): Promise<{ next: string } | null> {
+  const data = await verifyPayload(token, secret, OAUTH_STATE_PURPOSE);
+  if (!data || typeof data.e !== "number" || data.e < nowMs) return null;
+  return { next: safeNextPath(data.n) };
+}
+
 // ===== 入場チケット（Discord のボタンを押した人に渡す、1回ぶんの入口） =====
 //
 // Discord のチャンネルで「診断を始める」ボタンを押すと、その人専用のリンクが届く。
