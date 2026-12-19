@@ -23,7 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useGame } from "@/context/GameContext";
-import { callPastPerson, createRoom, fetchPastPeople, fetchRoom, removePastPerson, startRoom } from "@/lib/roomClient";
+import { callPastPerson, createRoom, fetchPastPeople, fetchRoom, removePastPerson, setBattleRoomCode, startRoom } from "@/lib/roomClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, type AxisKey } from "@/lib/diagnosis";
 import {
   MIN_PLAYERS_TO_START,
@@ -150,6 +150,7 @@ export default function HostPage() {
       setBattle(null); // 前回のバトル結果を消す
       setOpening(null); // 前回の1レス目も消す（次は自分で打ってから始まる）
       setAvatars(fighters);
+      setBattleRoomCode(room.code); // バトル画面が、この部屋にレスバを送る（スマホにも同じレスバが出る）
       router.push("/battle");
     } catch (e) {
       setError(errorMessage(e));
