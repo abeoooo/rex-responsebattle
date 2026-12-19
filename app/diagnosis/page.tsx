@@ -12,6 +12,7 @@
 
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import Header from "@/components/Header";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import { ANSWER_CHOICES, questions } from "@/data/questions";
@@ -33,7 +34,7 @@ export default function DiagnosisPage() {
 
   // この Next.js は、ほかの画面へ移っても診断画面を消さずに隠して、状態を残しておく。
   // 診断が終わった状態で画面が隠れたら、次に開いたとき最初から始められるように戻しておく
-  // （途中まで答えた状態は残す）。名前はそのまま残すので、やり直すときに打ち直さなくてよい
+  // （途中まで答えた状態は残す）。結果画面からブラウザの「戻る」で来たときなどのため
   useLayoutEffect(() => {
     return () => {
       if (step === "complete") {
@@ -75,7 +76,11 @@ export default function DiagnosisPage() {
             <br />
             わかりました…
           </h1>
-          <p className="leading-relaxed text-zinc-500">{questions.length}問の回答から、あなたの性格を分析しました。</p>
+          <p className="leading-relaxed text-zinc-500">
+            {questions.length}問の回答から、
+            <br />
+            あなたの性格を分析しました。
+          </p>
           <WhiteButton onClick={() => router.push("/result")}>結果を見る</WhiteButton>
         </div>
       </Layout>
@@ -86,7 +91,10 @@ export default function DiagnosisPage() {
   if (step === "name") {
     return (
       <Layout onBack={goBack}>
-        <h1 className="text-2xl font-bold">あなたの名前は？</h1>
+        <div className="space-y-2">
+          <h1 className="text-2xl font-bold">あなたの名前は？</h1>
+          <p className="text-sm text-zinc-500">結果画面に表示されます。ニックネームでOKです。</p>
+        </div>
         <input
           className="rounded-full border border-zinc-700 bg-zinc-900 px-5 py-4 text-base text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
           placeholder="ニックネーム（12文字まで）"
@@ -149,14 +157,7 @@ function Layout({ children, onBack }: { children: ReactNode; onBack?: () => void
   return (
     <div className="min-h-dvh bg-black text-white">
       <Screen>
-        <header className="-mx-5 -mt-8 flex h-14 items-center gap-3 border-b border-zinc-800 px-5">
-          {onBack && (
-            <button onClick={onBack} aria-label="戻る" className="-ml-2 px-2 text-2xl">
-              ←
-            </button>
-          )}
-          <span className="font-bold">MBTI風 性格診断</span>
-        </header>
+        <Header onBack={onBack} />
         {children}
       </Screen>
     </div>

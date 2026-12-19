@@ -5,12 +5,13 @@
 //   なので、この画面は「ただの MBTI 風の性格診断の結果」に見せる。
 //   レスバ用の情報（戦い方・弱点・攻撃性・打たれ強さ）は、ここでは表示しない。
 //   データ（myAvatar.profile）には入っているので、会場の画面ではそのまま使える。
-// 「もう一度診断する」で診断画面（/diagnosis）へ戻る。
+// 診断はやり直さない前提なので、「もう一度診断する」ボタンは置かない。
 
 "use client";
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Header from "@/components/Header";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, strengthOf, type AxisKey } from "@/lib/diagnosis";
@@ -39,29 +40,29 @@ export default function ResultPage() {
 
   if (!myAvatar || !ready) return null;
 
-  // ここで結果を消すと、上の「結果がなければトップへ戻す」が先に動いてしまうので消さない。
-  // 診断をやり直して答え終わると、新しい結果で上書きされる
-  const retry = () => router.push("/diagnosis");
-
   return (
     <div className="min-h-dvh bg-black text-white">
       <Screen>
+        <Header />
         <div className="space-y-1">
           <h1 className="text-2xl font-black">診断結果</h1>
           <p className="text-sm text-zinc-500">あなたの性格タイプがわかりました。</p>
         </div>
         <ResultCard avatar={myAvatar} colors={COLORS} />
         {/* 会場の画面へ結果を送る仕組み（QRコードなど）は、バックエンド担当があとでここに入れる */}
-        <div className="rounded-2xl border border-zinc-800 p-4 text-center">
-          <p className="text-sm leading-relaxed text-zinc-400">この画面は閉じずに、そのままお待ちください。</p>
+        <div className="flex items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+          {/* 点滅する丸：まだ続きがあることを伝える */}
+          <span className="relative flex size-3 shrink-0">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-75" />
+            <span className="relative inline-flex size-3 rounded-full bg-sky-400" />
+          </span>
+          <div>
+            <p className="font-bold">この画面のままお待ちください</p>
+            <p className="text-sm text-zinc-500">画面を閉じないでください。</p>
+          </div>
         </div>
-        <button
-          onClick={retry}
-          className="w-full rounded-full border border-zinc-700 py-4 font-bold text-zinc-300 active:bg-zinc-800"
-        >
-          もう一度診断する
-        </button>
-        <p className="text-center text-xs leading-relaxed text-zinc-600">
+        {/* mt-auto：注意書きを画面のいちばん下に寄せる */}
+        <p className="mt-auto text-center text-xs leading-relaxed text-zinc-600">
           ※この診断は MBTI をもとにした遊び用の簡易版です。正式な MBTI ではありません。
         </p>
       </Screen>
