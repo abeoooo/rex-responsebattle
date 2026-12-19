@@ -88,7 +88,7 @@ async function callLLM(avatars: [Avatar, Avatar], topic: string): Promise<string
       contents: [{ role: "user", parts: [{ text: buildUserPrompt(avatars[0], avatars[1], topic) }] }],
       generationConfig: {
         responseMimeType: "application/json", // JSON で返させる
-        maxOutputTokens: 4000,
+        maxOutputTokens: 8000, // 20発言ぶんが途中で切れないように多めにとる
       },
       // 口ゲンカの台本なので、嫌がらせ判定を「ひどいものだけ止める」にゆるめる
       safetySettings: [

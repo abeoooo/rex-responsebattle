@@ -11,6 +11,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Button from "@/components/Button";
 import Screen from "@/components/Screen";
+import UserIcon from "@/components/UserIcon";
 import { useGame } from "@/context/GameContext";
 import { MAX_HP, hpTimeline } from "@/lib/battle";
 import type { PlayerIndex, Turn } from "@/types";
@@ -18,13 +19,9 @@ import type { PlayerIndex, Turn } from "@/types";
 const ICON_COLOR = ["bg-rose-500", "bg-sky-500"] as const; // プレイヤー1 = 赤、プレイヤー2 = 青
 const BAR_COLOR = ["bg-rose-500", "bg-sky-500"] as const;
 
-/** 丸いアイコン（名前の1文字目） */
-function Icon({ name, player, size = "h-12 w-12 text-xl" }: { name: string; player: PlayerIndex; size?: string }) {
-  return (
-    <div className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${size} ${ICON_COLOR[player]}`}>
-      {name.slice(0, 1)}
-    </div>
-  );
+/** 丸いアイコン（バトル画面と同じアイコン画像。画像がなければ名前の1文字目） */
+function Icon({ name, player, size = 48 }: { name: string; player: PlayerIndex; size?: number }) {
+  return <UserIcon handle={player === 0 ? "@player1" : "@player2"} icon={name.slice(0, 1)} color={ICON_COLOR[player]} size={size} textClass={size >= 48 ? "text-xl" : "text-base"} />;
 }
 
 /** プレイヤーごとの合計（与えたダメージ・面白さの合計・発言数） */
@@ -116,7 +113,7 @@ export default function WinnerPage() {
             const t = totals(turns, p);
             return (
               <div key={p} className="flex items-center gap-3">
-                <Icon name={avatars[p].name} player={p} size="h-9 w-9 text-base" />
+                <Icon name={avatars[p].name} player={p} size={36} />
                 <div className="min-w-0 flex-1">
                   <div className="flex justify-between text-sm">
                     <span className="truncate font-bold">
