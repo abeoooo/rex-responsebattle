@@ -11,6 +11,16 @@ export function makeAvatar(stats: Partial<Stats> = {}): Avatar {
     type: "テストタイプ",
     tone: "ふつう",
     stats: { logic: 5, provoke: 5, mental: 5, humor: 5, ...stats },
+    // 診断結果（バトルの計算には使わないので、中身はダミー）
+    profile: {
+      type: "INTJ",
+      scores: { EI: -1, SN: -1, TF: 1, JP: 1 },
+      archetype: "理屈屋",
+      aggression: "普通",
+      resilience: "普通",
+      fightingStyle: [],
+      weaknesses: [],
+    },
   };
 }
 

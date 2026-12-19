@@ -19,8 +19,8 @@
 		}
 	],
 	"vars": {
-		// true のあいだは LLM を呼ばず、ダミーのレスバを返す（料金がかからない）。
-		// 本物の AI を使うときは "false" にして、API キーを `npx wrangler secret put ANTHROPIC_API_KEY` で登録する。
+		// true のあいだは LLM を呼ばず、ダミーのレスバを返す（Gemini の無料枠の回数が減らない）。
+		// 本物の AI を使うときは "false" にして、API キーを `npx wrangler secret put GEMINI_API_KEY` で登録する。
 		// API キーはこのファイルに書かないこと！
 		"USE_MOCK": "true"
 	},

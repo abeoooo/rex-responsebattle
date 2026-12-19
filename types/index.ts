@@ -10,12 +10,38 @@ export type Stats = {
   humor: number; // ユーモア：笑いを取る力（攻撃力に影響）
 };
 
+/** 診断の4つの軸のスコア（どれも -9〜+9 の奇数。プラスなら前の文字、マイナスなら後ろの文字。0 にはならない） */
+export type AxisScores = {
+  EI: number; // E（外向）↔ I（内向）
+  SN: number; // S（現実）↔ N（直感）
+  TF: number; // T（論理）↔ F（感情）
+  JP: number; // J（計画）↔ P（臨機応変）
+};
+
+/** 攻撃性（診断 Q13） */
+export type Aggression = "挑発的" | "普通" | "穏やか";
+
+/** 打たれ強さ（診断 Q14） */
+export type Resilience = "鉄メンタル" | "普通" | "繊細";
+
+/** 診断結果（レスバキャラ診断の仕様書 2-5 の形） */
+export type Profile = {
+  type: string; // 4文字のタイプ（例："INTJ"）
+  scores: AxisScores; // 各軸のスコア
+  archetype: string; // キャラの型（例：「理屈屋」）
+  aggression: Aggression; // 攻撃性
+  resilience: Resilience; // 打たれ強さ
+  fightingStyle: string[]; // 戦い方（|スコア| の大きい軸から順）
+  weaknesses: string[]; // 弱点（|スコア| の大きい軸から順）
+};
+
 /** AI分身 */
 export type Avatar = {
   name: string; // 名前（プレイヤーが入力）
-  type: string; // タイプ名（例：「論破王タイプ」）
-  stats: Stats; // ステータス
-  tone: string; // 口調の説明（LLMに渡して話し方を決める）
+  type: string; // タイプ名（例：「理屈屋タイプ」）
+  stats: Stats; // ステータス（診断結果から計算）
+  tone: string; // 口調の説明（LLMに渡して話し方を決める。診断結果から作る）
+  profile: Profile; // 診断結果（結果画面で表示する）
 };
 
 /** プレイヤー番号。0 = プレイヤー1、1 = プレイヤー2 */
