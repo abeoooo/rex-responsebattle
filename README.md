@@ -85,6 +85,7 @@ PC    ：/host 待機画面（QR と、みんなの診断結果） → 開始ボ
 | `app/diagnosis/page.tsx` | 診断画面 | **初心者A** |
 | `app/result/page.tsx` | 分身の紹介画面 | 初心者A |
 | `data/questions.ts` | 質問と「回答→ステータス」変換 | 初心者A（質問の中身）＋経験者 |
+| `data/characters.ts` / `public/characters/` | 診断のタイプごとのキャラ（名前・口ぐせ・イラスト）。イラストの作り方は `docs/characters.md` | 経験者 |
 | `app/battle/page.tsx` | バトル画面 | **初心者B** |
 | `app/winner/page.tsx` | 勝敗画面 | 初心者B |
 | `components/` | HPバー・吹き出し・ボタンなどの部品 | 初心者B（見た目の調整） |
