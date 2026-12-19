@@ -14,6 +14,8 @@ import FollowButton from "@/components/FollowButton";
 import UserIcon from "@/components/UserIcon";
 import type { PlayerIndex } from "@/types";
 import { useState, type ReactNode } from "react";
+import { postCountLabel, tl, useLang } from "@/lib/settings";
+import { TrendMenuButton } from "@/components/TrendMenu";
 import {
   DM_THREADS,
   FOR_YOU_TRENDS,
@@ -54,6 +56,7 @@ export function ExplorePanel({
   onTrend: (trend: Trend) => void; // トレンドを押したとき（そのワードの検索結果へ）
   onProfile: (who: PlayerIndex | string) => void; // 人を押したときにプロフィールを開く（番号 = レスバに出た人、それ以外は @ID）
 }) {
+  const lang = useLang();
   const [tab, setTab] = useState<ExploreTab>("foryou");
   const users = [
     ...players.map((p, i) => ({ name: p.name, handle: p.handle, icon: p.name.slice(0, 1), color: p.color, open: () => onProfile(i as PlayerIndex) })),
@@ -62,7 +65,7 @@ export function ExplorePanel({
     ...SUGGESTED_USERS.map((u) => ({ ...u, color: undefined, open: () => onProfile(u.handle) })),
   ];
   // #レスバ（件数はレスが増えるたびに増える）。あなた向けとトレンドの1位に出す
-  const battleTrend: Trend = { category: "いま話題・トレンド", name: "#レスバ", posts: `${(battlePosts * 1234 + 8000).toLocaleString()}件のポスト` };
+  const battleTrend: Trend = { category: "いま話題・トレンド", name: "#レスバ", posts: postCountLabel(lang, battlePosts * 1234 + 8000) };
   const lists: Record<ExploreTab, Trend[]> = {
     foryou: [battleTrend, ...FOR_YOU_TRENDS].slice(0, 15),
     trending: [battleTrend, ...TRENDING_TRENDS].slice(0, 30),
@@ -70,15 +73,22 @@ export function ExplorePanel({
     sports: SPORTS_TRENDS.slice(0, 30),
   };
   const current = EXPLORE_TABS.find((t) => t.key === tab) ?? EXPLORE_TABS[0];
+  const [query, setQuery] = useState(""); // 検索欄の文字（打てるだけ。検索はしない）
 
   return (
     <>
       <div className="px-4 py-2">
         <div className="flex items-center gap-2 rounded-full bg-[#202327] px-4 py-2.5 text-[15px] text-[#71767b]">
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2}>
+          <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2}>
             <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" />
           </svg>
-          検索
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={tl(lang, "検索")}
+            className="min-w-0 flex-1 bg-transparent text-[#e7e9ea] outline-none placeholder:text-[#71767b]"
+          />
         </div>
       </div>
 
@@ -87,19 +97,19 @@ export function ExplorePanel({
         {EXPLORE_TABS.map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)} className="flex justify-center py-4 active:bg-[#181818]">
             <span className={`relative whitespace-nowrap ${tab === t.key ? "font-bold text-[#e7e9ea]" : "text-[#71767b]"}`}>
-              {t.label}
+              {tl(lang, t.label)}
               {tab === t.key && <span className="absolute -bottom-4 left-0 h-1 w-full rounded-full bg-[#1d9bf0]" />}
             </span>
           </button>
         ))}
       </nav>
 
-      <TrendsPanel title={current.title} trends={lists[tab]} onTrend={onTrend} wrap={tab === "news"} />
+      <TrendsPanel title={tl(lang, current.title)} trends={lists[tab]} onTrend={onTrend} wrap={tab === "news"} />
 
       {/* おすすめユーザーは「あなた向け」のときだけ */}
       {tab === "foryou" && (
         <>
-          <p className="border-t border-[#2f3336] px-4 pb-1 pt-3 text-[20px] font-extrabold">おすすめユーザー</p>
+          <p className="border-t border-[#2f3336] px-4 pb-1 pt-3 text-[20px] font-extrabold">{tl(lang, "おすすめユーザー")}</p>
           {users.map((u) => (
             <div key={u.handle} onClick={u.open} className="flex cursor-pointer items-center gap-3 px-4 py-3 active:bg-[#080808]">
               <HandleIcon handle={u.handle} icon={u.icon} color={u.color} px={40} textClass="text-xl" />
@@ -132,20 +142,18 @@ export function TrendsPanel({
     <>
       <p className="px-4 pb-1 pt-3 text-[20px] font-extrabold">{title}</p>
       {trends.map((t, i) => (
-        <button
-          key={`${i}-${t.name}`}
-          onClick={() => onTrend(t)}
-          className="flex w-full items-start justify-between gap-2 px-4 py-3 text-left active:bg-[#080808]"
-        >
-          <span className="min-w-0 leading-5">
-            <span className="block text-[13px] text-[#71767b]">
-              {i + 1} · {t.category}
+        <div key={`${i}-${t.name}`} className="flex items-start gap-2 px-4 py-3 active:bg-[#080808]">
+          <button onClick={() => onTrend(t)} className="min-w-0 flex-1 text-left">
+            <span className="block leading-5">
+              <span className="block text-[13px] text-[#71767b]">
+                {i + 1} · {t.category}
+              </span>
+              <span className={`block text-[15px] font-bold ${wrap ? "" : "truncate"}`}>{t.name}</span>
+              <span className="block text-[13px] text-[#71767b]">{t.posts}</span>
             </span>
-            <span className={`block text-[15px] font-bold ${wrap ? "" : "truncate"}`}>{t.name}</span>
-            <span className="block text-[13px] text-[#71767b]">{t.posts}</span>
-          </span>
-          <span className="text-[#71767b]">⋯</span>
-        </button>
+          </button>
+          <TrendMenuButton trend={t} />
+        </div>
       ))}
     </>
   );

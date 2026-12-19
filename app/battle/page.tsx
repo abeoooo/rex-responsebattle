@@ -67,6 +67,8 @@ import { FIRST_TURN_DELAY_MS, TURN_INTERVAL_MS, turnDueAt } from "@/lib/sharedBa
 import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } from "@/lib/players";
 import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
+import SettingsPanel from "@/components/SettingsPanel";
+import { postCountLabel, tl, useLang, useSettings } from "@/lib/settings";
 import PostActions from "@/components/PostActions";
 import { PostMenuContext, PostMenuSheet, PostMenuButton, fillerCounts, quotesOfPost, repliesOfPost, simpleCounts, type PostMeta } from "@/components/PostMenu";
 import { agoLabel, isSameBattle, type PastBattle } from "@/lib/pastBattles";
@@ -148,6 +150,8 @@ type View =
   | { name: "explore" }
   | { name: "notifications" }
   | { name: "messages" }
+  | { name: "bookmarks" } // ブックマークしたポストの一覧（下のナビゲーションのタブ）
+  | { name: "settings" } // 設定（テーマ・言語）。下のナビゲーションの歯車から開く
   | { name: "dm"; index: number }
   | { name: "profile"; who: Who }
   | { name: "search"; query: string }; // トレンドのワードの検索結果
@@ -165,12 +169,12 @@ type ReturnSnapshot = {
   likedIds: string[];
   repostedIds: string[];
   followingIds: string[];
-  bookmarkedIds: string[];
+  bookmarks: PostMeta[];
   reportedIds: string[];
   scrollY: number;
 };
 // 下のナビゲーションから開く画面と、その見出し
-const TAB_TITLES: Partial<Record<View["name"], string>> = { explore: "見つける", notifications: "通知", messages: "メッセージ" };
+const TAB_TITLES: Partial<Record<View["name"], string>> = { explore: "見つける", notifications: "通知", messages: "メッセージ", bookmarks: "ブックマーク" };
 type HomeTab = "recommend" | "following";
 const HOME_TABS: { key: HomeTab; label: string }[] = [
   { key: "recommend", label: "おすすめ" },
@@ -180,16 +184,20 @@ const HOME_TABS: { key: HomeTab; label: string }[] = [
 // SNSアプリっぽい文字（パソコン・スマホに最初から入っている文字を使う）
 const SNS_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "Hiragino Sans", "Noto Sans JP", sans-serif';
 // 下のナビゲーション（左から ホーム・見つける・通知・メッセージ・プロフィール）。icon は SVG の線の形
-const NAV: { view: "home" | "explore" | "notifications" | "messages" | "profile" | "board"; label: string; icon: string }[] = [
+const NAV: { view: "home" | "explore" | "notifications" | "messages" | "bookmarks" | "profile" | "settings" | "board"; label: string; icon: string }[] = [
   { view: "home", label: "ホーム", icon: "M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" },
   { view: "explore", label: "見つける", icon: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" },
   { view: "notifications", label: "通知", icon: "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" },
   { view: "messages", label: "メッセージ", icon: "M3 6h18v12H3zM3 6l9 7 9-7" },
+  { view: "bookmarks", label: "ブックマーク", icon: "M6 3h12v18l-6-4-6 4z" }, // しおり。押すと、ブックマークしたポストの一覧
   { view: "profile", label: "プロフィール", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" },
+  { view: "settings", label: "設定", icon: "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20zM8 12h.01M12 12h.01M16 12h.01" }, // 〇の中に三点リーダー。押すと設定画面（テーマ・言語）
   { view: "board", label: "掲示板", icon: "M4 5h16v11H8l-4 4z" }, // 押すと /thread（掲示板）へ移る。画面の切り替えではない
 ];
 // いまの画面のとき、下のナビゲーションのどれを光らせるか
 const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
+  bookmarks: "bookmarks",
+  settings: "settings",
   home: "home",
   thread: "home",
   post: "home",
@@ -210,6 +218,7 @@ const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
  * 「ポストする」を押すと、そのつぶやきがレスバの1レス目になり、2レス目以降は AI が返す。
  */
 function OpeningComposer({ name, onSubmit }: { name: string; onSubmit: (text: string) => void }) {
+  const lang = useLang();
   const [text, setText] = useState("");
   const trimmed = text.trim();
   const MAX = 60;
@@ -224,7 +233,7 @@ function OpeningComposer({ name, onSubmit }: { name: string; onSubmit: (text: st
           onChange={(e) => setText(e.target.value)}
           maxLength={MAX}
           rows={2}
-          placeholder="いまどうしてる？"
+          placeholder={tl(lang, "いまどうしてる？")}
           className="w-full resize-none bg-transparent pt-2 text-[20px] leading-snug text-[#e7e9ea] outline-none placeholder:text-[#71767b]"
         />
         <div className="flex items-center justify-end gap-3 pt-2">
@@ -239,7 +248,7 @@ function OpeningComposer({ name, onSubmit }: { name: string; onSubmit: (text: st
             onClick={() => onSubmit(trimmed)}
             className="rounded-full bg-[#1d9bf0] px-5 py-2 text-[15px] font-bold text-white active:bg-[#1a8cd8] disabled:opacity-50"
           >
-            ポストする
+            {tl(lang, "ポストする")}
           </button>
         </div>
       </div>
@@ -285,10 +294,13 @@ export default function BattlePage() {
   const requested = useRef(false);
   // 三点リーダーのメニュー（開いている投稿・ブックマーク・通報。この画面の中だけで覚える）
   const [menuMeta, setMenuMeta] = useState<PostMeta | null>(null);
-  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
+  const [bookmarks, setBookmarks] = useState<PostMeta[]>([]); // ブックマークした投稿（新しいものが上）
+  // 自分のプロフィールを編集した自己紹介（名前は変えられない）。なければ、初期の内容を使う
+  const [myBio, setMyBio] = useState<string | null>(null);
   const [reportedIds, setReportedIds] = useState<string[]>([]);
   const openMenu = setMenuMeta; // 投稿のメニューを開く（setState は毎回同じ関数なので、そのまま渡す）
   const bottomRef = useRef<HTMLDivElement>(null); // スレッドのいちばん下（自動スクロール用）
+  const settings = useSettings(); // テーマ・言語（設定画面で変える）
 
   // バトルを API から取得
   const fetchBattle = useCallback(async () => {
@@ -464,7 +476,7 @@ export default function BattlePage() {
       setLikedIds(s.likedIds);
       setRepostedIds(s.repostedIds);
       setFollowingIds(s.followingIds);
-      setBookmarkedIds(s.bookmarkedIds);
+      setBookmarks(s.bookmarks ?? []);
       setReportedIds(s.reportedIds);
       requestAnimationFrame(() => window.scrollTo({ top: s.scrollY }));
     } catch {
@@ -486,7 +498,7 @@ export default function BattlePage() {
       likedIds,
       repostedIds,
       followingIds,
-      bookmarkedIds,
+      bookmarks,
       reportedIds,
       scrollY: window.scrollY,
     };
@@ -1125,13 +1137,14 @@ export default function BattlePage() {
   const profileUser = (target: Who): ProfileUser => {
     if (isPlayer(target)) {
       const a = avatars[target];
+      // 自分（0）は、編集した自己紹介があればそれを使う（名前は変えられない）
       return {
         name: a.name,
         handle: HANDLES[target],
         icon: a.name.slice(0, 1),
         color: PLAYER_BG[colorOf(target)],
         banner: PLAYER_BANNER[colorOf(target)],
-        bio: `${a.type}のAI分身。${a.tone}`,
+        bio: (target === 0 ? myBio : null) ?? `${a.type}のAI分身。${a.tone}`,
         isMe: target === 0,
         tags: [`${a.profile.type}（${a.profile.archetype}）`, `攻撃性：${a.profile.aggression}`, `メンタル：${a.profile.resilience}`, ...a.profile.fightingStyle, ...a.profile.weaknesses.map((w) => `弱点：${w}`)],
         stats: [
@@ -1247,7 +1260,9 @@ export default function BattlePage() {
     toggleFollow: (handle) => setFollowingIds((ids) => toggleIn(ids, handle)),
   };
 
-  const title = TAB_TITLES[view.name];
+  const lang = settings.lang;
+  const titleJa = TAB_TITLES[view.name];
+  const title = titleJa ? tl(lang, titleJa) : undefined;
   const unread = view.name === "notifications" ? 0 : notifCount - seenNotifs; // まだ見ていない通知の数
   const openNav = (n: (typeof NAV)[number]["view"]) => {
     if (n === "board") {
@@ -1258,7 +1273,7 @@ export default function BattlePage() {
     go(n === "profile" ? { name: "profile", who: 0 } : { name: n });
   };
   // パソコンの右の列に出すトレンド（1位は #レスバ）とおすすめユーザー
-  const sideTrends = [{ category: "いま話題・トレンド", name: "#レスバ", posts: `${(turns.length * 1234 + 8000).toLocaleString()}件のポスト` }, ...FOR_YOU_TRENDS].slice(0, 5);
+  const sideTrends = [{ category: tl(lang, "いま話題・トレンド"), name: "#レスバ", posts: postCountLabel(lang, turns.length * 1234 + 8000) }, ...FOR_YOU_TRENDS].slice(0, 3);
   // おすすめユーザー：自分（プレイヤー1）以外のレスバの相手 → 審判 → ハックツ
   const sideUsers = [
     ...avatars.slice(1).map((a, i) => {
@@ -1273,13 +1288,13 @@ export default function BattlePage() {
     <InteractionsContext.Provider value={interactions}>
     <PostMenuContext.Provider value={openMenu}>
       {/* スマホ：真ん中の列だけ（下にナビゲーション）。パソコン（md 以上）：左にナビ、真ん中にタイムライン、右（lg 以上）にトレンド */}
-      <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
+      <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" data-theme={settings.theme} style={{ fontFamily: SNS_FONT }}>
         <ThemeStyle />
         <LeftSidebar
           className="hidden md:flex"
           items={NAV.map((n) => ({
             key: n.view,
-            label: n.label,
+            label: tl(lang, n.label),
             icon: n.icon,
             active: NAV_OF[view.name] === n.view,
             badge: n.view === "notifications" ? unread : undefined,
@@ -1308,7 +1323,7 @@ export default function BattlePage() {
                   {HOME_TABS.map((t) => (
                     <button key={t.key} onClick={() => setHomeTab(t.key)} className="flex justify-center py-4 active:bg-[#181818]">
                       <span className={`relative ${homeTab === t.key ? "font-bold text-[#e7e9ea]" : "text-[#71767b]"}`}>
-                        {t.label}
+                        {tl(lang, t.label)}
                         {homeTab === t.key && <span className="absolute -bottom-4 left-0 h-1 w-full rounded-full bg-[#1d9bf0]" />}
                       </span>
                     </button>
@@ -1335,7 +1350,9 @@ export default function BattlePage() {
                             ? { name: "messages" }
                             : view.name === "search"
                               ? { name: "explore" }
-                              : { name: "home" },
+                              : view.name === "settings"
+                                ? { name: "profile", who: 0 }
+                                : { name: "home" },
                     )
                   }
                   className="text-xl"
@@ -1354,10 +1371,10 @@ export default function BattlePage() {
                 ) : view.name === "profile" ? (
                   <div className="leading-5">
                     <p className="text-[20px] font-bold">{profileUser(view.who).name}</p>
-                    <p className="text-[13px] text-[#71767b]">{postCount(view.who).toLocaleString()}件のポスト</p>
+                    <p className="text-[13px] text-[#71767b]">{postCountLabel(lang, postCount(view.who))}</p>
                   </div>
                 ) : (
-                  <p className="text-[20px] font-bold">{view.name === "dm" ? "メッセージ" : view.name === "quotes" ? "引用" : "ポスト"}</p>
+                  <p className="text-[20px] font-bold">{view.name === "dm" ? "メッセージ" : view.name === "quotes" ? "引用" : view.name === "settings" ? tl(lang, "設定") : "ポスト"}</p>
                 )}
               </div>
             )}
@@ -1374,6 +1391,15 @@ export default function BattlePage() {
             {view.name === "search" && <SearchPanel key={view.query} {...searchView(view.query)} />}
             {view.name === "notifications" && <NotificationsPanel items={notifications} />}
             {view.name === "messages" && <MessagesPanel onOpen={(index) => go({ name: "dm", index })} />}
+            {view.name === "settings" && <SettingsPanel lang={lang} theme={settings.theme} />}
+            {view.name === "bookmarks" &&
+              (bookmarks.length === 0 ? (
+                <p className="px-4 py-10 text-center text-sm text-[#71767b]">まだブックマークはありません。ポストの「⋯」から、ブックマークできます。</p>
+              ) : (
+                bookmarks.map((p) => (
+                  <SimplePost key={p.postId} name={p.name} handle={p.handle} icon={p.icon} text={p.text} time={p.time} likes={p.counts.likes} onOpen={() => openDetail(p)} />
+                ))
+              ))}
             {view.name === "dm" && <DmPanel index={view.index} />}
             {view.name === "profile" && (
               <ProfilePanel
@@ -1382,6 +1408,7 @@ export default function BattlePage() {
                 posts={profilePosts(view.who)}
                 reposts={profileReposts(view.who)}
                 likes={profileLikes(view.who)}
+                onSaveProfile={view.who === 0 ? setMyBio : undefined}
               />
             )}
           </section>
@@ -1396,7 +1423,7 @@ export default function BattlePage() {
                 onClick={showResult}
                 className="pointer-events-auto rounded-full bg-[#1d9bf0] px-6 py-3.5 text-[15px] font-bold text-white shadow-lg shadow-black/50 active:bg-[#1a8cd8]"
               >
-                {votingOpen ? "投票する" : "結果を見る"}
+                {tl(lang, votingOpen ? "投票する" : "結果を見る")}
               </button>
             ) : (
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#1d9bf0] text-3xl font-light text-white shadow-lg shadow-black/50">
@@ -1405,8 +1432,8 @@ export default function BattlePage() {
             )}
           </div>
 
-          {/* 下に固定するナビゲーション（ホーム・見つける・通知・メッセージ・プロフィール・掲示板）。スマホだけ（パソコンは左の列） */}
-          <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto grid h-[53px] w-full max-w-md grid-cols-6 border-t border-[#2f3336] bg-black/85 backdrop-blur-md md:hidden">
+          {/* 下に固定するナビゲーション（ホーム・見つける・通知・メッセージ・ブックマーク・プロフィール・設定・掲示板）。スマホだけ（パソコンは左の列） */}
+          <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto grid h-[53px] w-full max-w-md grid-cols-8 border-t border-[#2f3336] bg-black/85 backdrop-blur-md md:hidden">
             {NAV.map((n) => {
               const active = NAV_OF[view.name] === n.view;
               return (
@@ -1414,7 +1441,7 @@ export default function BattlePage() {
                   key={n.view}
                   onClick={() => openNav(n.view)}
                   className={`relative flex items-center justify-center ${active ? "text-[#e7e9ea]" : "text-[#71767b]"}`}
-                  aria-label={n.label}
+                  aria-label={tl(lang, n.label)}
                 >
                   <svg viewBox="0 0 24 24" className="h-[26px] w-[26px]" fill="none" stroke="currentColor" strokeWidth={active ? 2.4 : 1.8} strokeLinecap="round" strokeLinejoin="round">
                     <path d={n.icon} />
@@ -1442,11 +1469,11 @@ export default function BattlePage() {
       </div>
     {menuMeta && (
       <PostMenuSheet
-        bookmarked={bookmarkedIds.includes(menuMeta.postId)}
+        bookmarked={bookmarks.some((b) => b.postId === menuMeta.postId)}
         reported={reportedIds.includes(menuMeta.postId)}
         onBookmark={() => {
-          const id = menuMeta.postId;
-          setBookmarkedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [id, ...ids]));
+          const post = menuMeta;
+          setBookmarks((list) => (list.some((b) => b.postId === post.postId) ? list.filter((b) => b.postId !== post.postId) : [post, ...list]));
           setMenuMeta(null);
         }}
         onReport={() => setReportedIds((ids) => (ids.includes(menuMeta.postId) ? ids : [menuMeta.postId, ...ids]))}
