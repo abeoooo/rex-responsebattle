@@ -85,7 +85,7 @@ export default function ResultPage() {
   if (!myAvatar || !ready) return null;
 
   return (
-    <div className="min-h-dvh bg-black text-white">
+    <div className="min-h-dvh bg-white text-zinc-900 dark:bg-black dark:text-white">
       <Screen>
         <Header />
         <div className="space-y-1">
@@ -95,20 +95,20 @@ export default function ResultPage() {
         <ResultCard avatar={myAvatar} colors={COLORS} iconUrl={iconUrl} />
         {sendStatus === "failed" ? (
           // 会場の画面へ送れなかったとき：理由と、送り直すボタン
-          <div className="space-y-3 rounded-2xl border border-rose-900 bg-rose-950 p-4">
+          <div className="space-y-3 rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950 p-4">
             <div>
-              <p className="font-bold text-rose-200">結果を会場の画面に送れませんでした</p>
-              <p className="text-sm text-rose-300">{sendError}</p>
+              <p className="font-bold text-rose-700 dark:text-rose-200">結果を会場の画面に送れませんでした</p>
+              <p className="text-sm text-rose-600 dark:text-rose-300">{sendError}</p>
             </div>
             <button
               onClick={retrySend}
-              className="w-full rounded-full bg-white py-3 font-bold text-black active:bg-zinc-300"
+              className="w-full rounded-full bg-zinc-900 py-3 font-bold text-white active:bg-zinc-700 dark:bg-white dark:text-black dark:active:bg-zinc-300"
             >
               もう一度送る
             </button>
           </div>
         ) : (
-          <div className="flex items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+          <div className="flex items-center gap-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-4">
             {/* 点滅する丸：まだ続きがあることを伝える */}
             <span className="relative flex size-3 shrink-0">
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-75" />
@@ -125,7 +125,7 @@ export default function ResultPage() {
           </div>
         )}
         {/* mt-auto：注意書きを画面のいちばん下に寄せる */}
-        <p className="mt-auto text-center text-xs leading-relaxed text-zinc-600">
+        <p className="mt-auto text-center text-xs leading-relaxed text-zinc-400 dark:text-zinc-600">
           ※この診断は MBTI をもとにした遊び用の簡易版です。正式な MBTI ではありません。
         </p>
       </Screen>
@@ -148,13 +148,13 @@ function ResultCard({ avatar, colors, iconUrl }: { avatar: Avatar; colors: typeo
   const archetype = archetypeOf(p.scores);
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900">
+    <div className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900">
       {/* 上半分：丸を重ねた飾りと、大きなタイプ（4文字） */}
       <div className="relative flex h-44 flex-col items-center justify-center overflow-hidden">
         <div className={`absolute -top-16 -left-10 size-48 rounded-full ${colors.circleA}`} />
         <div className={`absolute -right-12 -bottom-20 size-44 rounded-full ${colors.circleB}`} />
-        <p className="relative text-6xl font-black tracking-wider drop-shadow-lg">{p.type}</p>
-        <p className="relative mt-1 text-xl font-black drop-shadow-lg">{p.archetype}</p>
+        <p className="relative text-6xl font-black tracking-wider text-zinc-900 drop-shadow-lg dark:text-white">{p.type}</p>
+        <p className="relative mt-1 text-xl font-black text-zinc-900 drop-shadow-lg dark:text-white">{p.archetype}</p>
       </div>
 
       {/* 下半分：タイプの説明と、4つの軸のスコア */}
@@ -163,11 +163,11 @@ function ResultCard({ avatar, colors, iconUrl }: { avatar: Avatar; colors: typeo
           {iconUrl && (
             // Discord のアイコン。外のサイトの画像なので、Next.js の画像の仕組み（next/image）は使わず、そのまま表示する
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={iconUrl} alt="" className="size-14 shrink-0 rounded-full bg-zinc-800 object-cover" />
+            <img src={iconUrl} alt="" className="size-14 shrink-0 rounded-full bg-zinc-200 dark:bg-zinc-800 object-cover" />
           )}
           <div className="min-w-0">
             <p className="text-lg leading-snug font-bold break-words">{avatar.name} さんのタイプ</p>
-            <p className="text-sm text-zinc-400">
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">
               {p.archetype}：{archetype.description}
             </p>
           </div>
@@ -194,15 +194,15 @@ function AxisBar({ axis, score, barColor }: { axis: AxisKey; score: number; barC
   return (
     <li className="space-y-1">
       <div className="flex justify-between text-xs text-zinc-500">
-        <span className={score > 0 ? "font-bold text-white" : ""}>
+        <span className={score > 0 ? "font-bold text-zinc-900 dark:text-white" : ""}>
           {left} {leftWord}
         </span>
-        <span className="text-zinc-400">{label}</span>
-        <span className={score < 0 ? "font-bold text-white" : ""}>
+        <span className="text-zinc-500 dark:text-zinc-400">{label}</span>
+        <span className={score < 0 ? "font-bold text-zinc-900 dark:text-white" : ""}>
           {rightWord} {right}
         </span>
       </div>
-      <div className="relative h-2 rounded-full bg-zinc-800">
+      <div className="relative h-2 rounded-full bg-zinc-200 dark:bg-zinc-800">
         {/* プラスなら左（E/S/T/J）へ、マイナスなら右（I/N/F/P）へ伸ばす */}
         <div
           className={`absolute inset-y-0 rounded-full ${barColor}`}

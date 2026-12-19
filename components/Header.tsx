@@ -4,7 +4,7 @@
 
 export default function Header({ onBack }: { onBack?: () => void }) {
   return (
-    <header className="-mx-5 -mt-8 flex h-14 items-center gap-3 border-b border-zinc-800 px-5">
+    <header className="-mx-5 -mt-8 flex h-14 items-center gap-3 border-b border-zinc-200 dark:border-zinc-800 px-5">
       {onBack && (
         <button onClick={onBack} aria-label="戻る" className="-ml-2 px-2 text-2xl">
           ←

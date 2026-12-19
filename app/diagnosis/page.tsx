@@ -83,10 +83,10 @@ export default function DiagnosisPage() {
     return (
       <Layout>
         <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
-          <span className="flex size-14 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900 text-xl text-sky-400">
+          <span className="flex size-14 items-center justify-center rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-xl text-sky-600 dark:text-sky-400">
             ✦
           </span>
-          <p className="text-sm font-bold tracking-widest text-zinc-400">診断完了</p>
+          <p className="text-sm font-bold tracking-widest text-zinc-500 dark:text-zinc-400">診断完了</p>
           <h1 className="text-4xl leading-tight font-black">
             あなたのタイプが
             <br />
@@ -113,12 +113,12 @@ export default function DiagnosisPage() {
       <div className="space-y-2">
         <div className="flex justify-between text-sm">
           {/* 名前を調べ終わるまでは、空のままにしておく（進み具合の表示がずれないように、枠は残す） */}
-          <span className="min-w-0 truncate font-bold text-sky-400">{name && `${name} さん`}</span>
+          <span className="min-w-0 truncate font-bold text-sky-600 dark:text-sky-400">{name && `${name} さん`}</span>
           <span className="text-zinc-500">
             {questionIndex + 1} / {questions.length} 問
           </span>
         </div>
-        <div className="h-2 w-full rounded-full bg-zinc-800">
+        <div className="h-2 w-full rounded-full bg-zinc-200 dark:bg-zinc-800">
           <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${progress}%` }} />
         </div>
       </div>
@@ -131,7 +131,7 @@ export default function DiagnosisPage() {
           <button
             key={c.value}
             onClick={() => answer(c.value)}
-            className="flex items-center gap-3 rounded-full border border-sky-500/60 px-4 py-3 text-left font-bold text-sky-400 active:bg-sky-500/20"
+            className="flex items-center gap-3 rounded-full border border-sky-500/60 px-4 py-3 text-left font-bold text-sky-600 dark:text-sky-400 active:bg-sky-500/20"
           >
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-sky-500/60 text-xs">
               {CHOICE_MARKS[i]}
@@ -145,10 +145,10 @@ export default function DiagnosisPage() {
   );
 }
 
-// 黒背景＋上のバー（← ボタンとタイトル）。onBack を渡したときだけ「←」が出る
+// 背景（明るい画面では白、暗い画面では黒）＋上のバー（← ボタンとタイトル）。onBack を渡したときだけ「←」が出る
 function Layout({ children, onBack }: { children: ReactNode; onBack?: () => void }) {
   return (
-    <div className="min-h-dvh bg-black text-white">
+    <div className="min-h-dvh bg-white text-zinc-900 dark:bg-black dark:text-white">
       <Screen>
         <Header onBack={onBack} />
         {children}
@@ -157,7 +157,7 @@ function Layout({ children, onBack }: { children: ReactNode; onBack?: () => void
   );
 }
 
-// 白くて丸いボタン（デザインの「診断を始める」「結果を見る」と同じ形）
+// 丸いボタン（デザインの「診断を始める」「結果を見る」と同じ形）。明るい画面では黒、暗い画面では白
 function WhiteButton(props: { children: ReactNode; onClick: () => void }) {
-  return <button {...props} className="w-full rounded-full bg-white py-4 font-bold text-black active:bg-zinc-300" />;
+  return <button {...props} className="w-full rounded-full bg-zinc-900 py-4 font-bold text-white active:bg-zinc-700 dark:bg-white dark:text-black dark:active:bg-zinc-300" />;
 }
