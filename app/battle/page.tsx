@@ -52,7 +52,7 @@ import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } fro
 import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
 import PostActions from "@/components/PostActions";
-import { PostMenuContext, PostMenuSheet, PostMenuButton, fillerCounts, quotesFor, repliesFor, simpleCounts, type PostMeta } from "@/components/PostMenu";
+import { PostMenuContext, PostMenuSheet, PostMenuButton, fillerCounts, quotesOfPost, repliesOfPost, simpleCounts, type PostMeta } from "@/components/PostMenu";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const TURN_INTERVAL_MS = 3500; // 次の発言を出すまでの時間
@@ -103,7 +103,7 @@ type View =
   | { name: "home" }
   | { name: "thread" }
   | { name: "post"; index: number }
-  | { name: "detail"; post: PostMeta } // 観客・一般の人の投稿の詳細（返信が見られる）
+  | { name: "detail"; post: PostMeta; from?: View } // 観客・一般の人の投稿の詳細（返信が見られる）。from = 開く前の画面（戻る先）
   | { name: "quotes"; post: PostMeta } // その投稿を引用したポスト
   | { name: "explore" }
   | { name: "notifications" }
@@ -529,6 +529,7 @@ export default function BattlePage() {
         time={k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`}
         postId={id}
         onProfile={() => openProfile(u.handle)}
+        onOpen={() => openDetail({ postId: id, name: u.name, handle: u.handle, icon: u.icon, text, time: k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`, counts: fillerCounts(searchLikes(q, k)), topic: word })}
       />
     );
   };
@@ -687,7 +688,7 @@ export default function BattlePage() {
   };
 
   // 観客・一般の人の投稿の詳細（投稿と、その返信。返信も押せて、さらに詳細が開く）
-  const openDetail = (post: PostMeta) => go({ name: "detail", post });
+  const openDetail = (post: PostMeta) => go({ name: "detail", post, from: view });
   const detailPage = (p: PostMeta) => (
     <>
       <article className="border-b border-[#2f3336] px-4 pt-3 pb-3">
@@ -706,10 +707,10 @@ export default function BattlePage() {
         </div>
       </article>
       {/* 返信（この投稿の内容に合わせたもの。押すとその返信の詳細へ） */}
-      {repliesFor(p.handle).map((r, k) => {
+      {repliesOfPost(p).map((r, k) => {
         const id = `${p.postId}-r${k}`;
         const likes = 25 + k * 40;
-        const meta: PostMeta = { postId: id, name: r.name, handle: r.handle, icon: r.icon, text: r.text, time: "いま", counts: simpleCounts(likes) };
+        const meta: PostMeta = { postId: id, name: r.name, handle: r.handle, icon: r.icon, text: r.text, time: "いま", counts: simpleCounts(likes), topic: p.topic };
         return (
           <SimplePost
             key={id}
@@ -732,7 +733,7 @@ export default function BattlePage() {
   const quotesPage = (p: PostMeta) => (
     <>
       <p className="border-b border-[#2f3336] px-4 py-3 text-[15px] text-[#71767b]">{p.name}さんのポストを引用しています</p>
-      {quotesFor(p.handle).map((q, k) => {
+      {quotesOfPost(p).map((q, k) => {
         const id = `${p.postId}-q${k}`;
         const likes = 15 + k * 9;
         return (
@@ -746,7 +747,7 @@ export default function BattlePage() {
               likes={likes}
               postId={id}
               onProfile={() => openProfile(q.handle)}
-              onOpen={() => openDetail({ postId: id, name: q.name, handle: q.handle, icon: q.icon, text: q.text, time: "いま", counts: simpleCounts(likes) })}
+              onOpen={() => openDetail({ postId: id, name: q.name, handle: q.handle, icon: q.icon, text: q.text, time: "いま", counts: simpleCounts(likes), topic: p.topic })}
             />
             <div className="mx-4 mb-3 rounded-xl border border-[#2f3336] px-3 py-2 text-[14px] leading-5">
               <p className="font-bold text-[#e7e9ea]">{p.name} <span className="font-normal text-[#71767b]">{p.handle}</span></p>
@@ -995,6 +996,8 @@ export default function BattlePage() {
                         ? { name: "thread" }
                         : view.name === "quotes"
                           ? { name: "detail", post: view.post }
+                          : view.name === "detail"
+                            ? (view.from ?? { name: "home" })
                           : view.name === "dm"
                             ? { name: "messages" }
                             : view.name === "search"

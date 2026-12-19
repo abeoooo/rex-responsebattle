@@ -22,6 +22,7 @@ export type PostMeta = {
   text: string; // 本文
   time: string; // 投稿時刻（表示用）
   counts: Counts; // タイムラインで出していた数字（開いたあとも同じ数字を出す）
+  topic?: string; // トレンドの検索結果の投稿なら、そのワード（返信の中身に使う）
 };
 
 export const PostMenuContext = createContext<((meta: PostMeta) => void) | null>(null);
@@ -56,8 +57,42 @@ export const repliesFor = (handle: string): SpectatorReply[] =>
     return a ? [{ name: a.name, handle: a.handle, icon: a.icon, text: r.text }] : [];
   });
 
+/** 投稿のIDから、いつも同じ番号を作る */
+const hashOf = (s: string) => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+};
+
+/** トレンドのワードに出す返信の書き方。ワードを入れて、そのトレンドへの反応にする */
+const TOPIC_REPLY_TEMPLATES: ((word: string) => string)[] = [
+  (w) => `${w}の続き、どこで見られますか？`,
+  (w) => `${w}、私も同じこと考えてました`,
+  (w) => `${w}って、もっと詳しく知りたいです`,
+  (w) => `${w}の話、朝から気になってました`,
+  (w) => `${w}にはまだ言いたいことがあります`,
+  (w) => `${w}、これは続報待ちですね`,
+];
+
+/** トレンドの検索結果の投稿への返信（ワードごとに、いつも同じ2件） */
+const topicRepliesOf = (word: string): SpectatorReply[] => {
+  const h = hashOf(word);
+  return [0, 1].map((k) => {
+    const a = SPECTATOR_REPLIES[(h + k * 3) % SPECTATOR_REPLIES.length];
+    const t = TOPIC_REPLY_TEMPLATES[(h + k * 2) % TOPIC_REPLY_TEMPLATES.length];
+    return { name: a.name, handle: a.handle, icon: a.icon, text: t(word) };
+  });
+};
+
+/** 投稿への返信。その人の投稿に決めた返信があればそれ、なければトレンドのワードに合わせた返信 */
+export const repliesOfPost = (p: Pick<PostMeta, "handle" | "topic">): SpectatorReply[] => {
+  const related = repliesFor(p.handle);
+  if (related.length > 0 || !p.topic) return related;
+  return topicRepliesOf(p.topic);
+};
+
 /** 投稿を引用したポスト（返信と同じ内容を、逆の順番で出す。元の投稿は引用の下に出す） */
-export const quotesFor = (handle: string): SpectatorReply[] => [...repliesFor(handle)].reverse();
+export const quotesOfPost = (p: Pick<PostMeta, "handle" | "topic">): SpectatorReply[] => [...repliesOfPost(p)].reverse();
 
 /** 三点リーダーのボタン。押すとメニューを開く（Provider の外では、ただの飾り） */
 export function PostMenuButton({ meta }: { meta?: PostMeta }) {
