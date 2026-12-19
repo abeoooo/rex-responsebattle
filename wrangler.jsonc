@@ -21,9 +21,11 @@
 	"d1_databases": [
 		{
 			// 部屋と参加者を保存するデータベース。コードからは env.DB で使う（lib/roomStore.ts）。
-			// 最初に公開したとき、Cloudflare 側に自動で作られる
+			// database_id は、Cloudflare 側にあるデータベースの番号（パスワードではないので、書いてあって大丈夫）。
+			// これを書いておくと、どの PC や自動公開から公開しても、同じデータベースを使う
 			"binding": "DB",
-			"database_name": "rex-responsebattle"
+			"database_name": "rex-responsebattle",
+			"database_id": "b684d39a-262c-41b4-afff-d3b06e5b85ff"
 		}
 	],
 	"vars": {

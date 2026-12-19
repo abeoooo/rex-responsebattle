@@ -27,3 +27,9 @@
   - `npm run dev` でも PC の中のお試しデータベースを使えるよう、`next.config.ts` に `initOpenNextCloudflareForDev()` を足した。
   - 3 人以上いるときの対戦ルールは未定。決まるまでは、先に参加した 2 人で今の 1 対 1 のバトルを動かす（`lib/roomRules.ts` の `pickFighters`）。
   - QR コードの表示のために、ライブラリ `qrcode`（と型定義の `@types/qrcode`）を追加した。ブラウザの中で描くので、会場の回線が不安定でも出る。捨てた案：外部の QR 画像サービス（回線や相手のサービス次第で出なくなる）。
+
+## 2026-12-19 自動の公開は GitHub Actions で行う
+- 決めたこと：develop に変更が入ったら、GitHub Actions（`.github/workflows/deploy.yml`）が Cloudflare に公開する。公開用のトークンとアカウントの ID は、リポジトリの Secrets に登録する。
+- 理由：公開先がいつも最新の develop と同じになる。手元の PC から公開し忘れることがなくなる。
+- 捨てた案：Cloudflare に GitHub をつなぐ方法（Workers Builds）。PR ごとのお試し URL も出せるが、Cloudflare の画面でリポジトリの持ち主本人が操作する必要があり、Cloudflare のアカウントとリポジトリの持ち主が別の人なので見送った。
+- 注意：`wrangler.jsonc` にデータベースの番号（`database_id`）を書いた。書いていないと、自動の公開のときに別のデータベースが新しく作られるおそれがあるため。
