@@ -37,9 +37,9 @@ export function LeftSidebar({
   return (
     <aside className={`sticky top-0 h-dvh w-[88px] shrink-0 flex-col justify-between px-2 py-2 xl:w-[275px] ${className}`}>
       <div className="flex flex-col items-center xl:items-stretch">
-        {/* アプリ名（ロゴのかわり） */}
+        {/* アプリ名「Disstter」（ロゴのかわり） */}
         <p className="flex h-[52px] items-center justify-center px-3 text-[22px] font-black xl:justify-start">
-          💬<span className="ml-2 hidden xl:inline">レスバ</span>
+          💬<span className="ml-2 hidden xl:inline">Disstter</span>
         </p>
 
         {/* 文字つきのナビゲーション */}

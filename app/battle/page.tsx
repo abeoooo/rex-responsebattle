@@ -856,12 +856,12 @@ export default function BattlePage() {
           <header className="sticky top-0 z-10 border-b border-[#2f3336] bg-black/65 backdrop-blur-md">
             {view.name === "home" ? (
               <>
-                {/* アイコン・「ホーム」の段はスマホだけ（パソコンはタブだけ） */}
+                {/* アイコン・アプリ名「Disstter」の段はスマホだけ（パソコンはタブだけ） */}
                 <div className="grid h-[53px] grid-cols-[40px_1fr_40px] items-center px-4 md:hidden">
                   <button onClick={() => go({ name: "profile", who: 0 })} aria-label="プロフィール">
                     <UserIcon handle={HANDLES[0]} icon={avatars[0].name.slice(0, 1)} color={PLAYER_BG[colorOf(0)]} size={32} textClass="text-[13px]" />
                   </button>
-                  <p className="text-center text-[17px] font-bold">ホーム</p>
+                  <p className="text-center text-[17px] font-black">Disstter</p>
                   <span className="text-right text-xl">⚙</span>
                 </div>
                 <nav className="grid grid-cols-2 text-[15px]">

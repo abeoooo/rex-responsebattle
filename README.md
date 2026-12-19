@@ -1,8 +1,10 @@
-# AI分身レスバ 🥊
+# Disstter 🥊
 
 QRコードからスマホで開いて、MBTI風の診断で「AI分身」を作り、分身同士がレスバ（口論）するWebアプリです（2人なら1対1、3〜4人なら乱戦）。
 審判AIが発言を採点してHPを削り、勝敗が決まります。
 MVPでは **1台のスマホで2人が順番に診断** します。
+
+Disstter（ディスッター）は、アプリの中に出てくる SNS の名前で、このアプリ全体の名前でもあります（前の名前は「AI分身レスバ」）。
 
 - Next.js（App Router）+ TypeScript + Tailwind CSS
 - LLM：Google Gemini（無料枠で使う）
