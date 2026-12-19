@@ -44,7 +44,7 @@ cp .env.example .env.local
 Copy-Item .env.example .env.local
 ```
 - **UIを作るだけなら `USE_MOCK=true` のままでOK**（APIキーは不要。ダミーのレスバが返ってきます）
-- 本物のAIを使うときは `USE_MOCK=false` にして、`GEMINI_API_KEY` にAPIキーを書きます（キーは経験者からもらう）
+- 本物のAIを使うときは `USE_MOCK=false` にして、`ANTHROPIC_API_KEY` に Claude のAPIキーを書きます（キーは経験者からもらう）
 - ⚠️ `.env.local` は **絶対に Git に上げない**（`.gitignore` 済みです）
 
 ### ⑥ 開発サーバーを起動
@@ -162,13 +162,13 @@ Battle  // { avatars, turns: Turn[], winner: 0 | 1 | "draw" }
 ```
 
 - LLM を **1回だけ** 呼び、3往復（6発言）＋審判の採点をまとめてJSONで生成
-- JSONが壊れていたら **1回だけリトライ**
+- 失敗したら **少し待って最大2回やり直す**
 - ダメージは `lib/battle.ts` で計算：`審判の点数合計 × 攻撃側の倍率 ÷ 防御側のメンタル係数`
 - `USE_MOCK=true` なら LLM を呼ばず `lib/mock.ts` を返す
 - Discord でログインした人には「人物メモ」（`avatar.persona`）が付いていることがあり、そのときは指示文に「本人らしさ」として入る（くわしくは `docs/discord-login.md`）
-- モデルは `gemini-3.5-flash-lite`（環境変数 `GEMINI_MODEL` で変更可）。ライブラリは使わず `fetch` で REST API を直接呼ぶ
-- JSON で返させる設定（`responseMimeType`）にしている。安全フィルタで止められたり返事が空だったりしたときも1回リトライ
-- 無料枠には回数制限がある（https://aistudio.google.com/rate-limit で確認）。また無料枠では、送った内容が Google の改善に使われることがある
+- モデルは Claude Haiku 5.5（`claude-haiku-5-5`。環境変数 `BATTLE_MODEL` で変更可）。Anthropic の SDK（`@anthropic-ai/sdk`）で呼ぶ
+- 返事の JSON の形（JSON スキーマ）を指定しているので、形の崩れた返事は来ない。AI が断った・混雑していた・返事が空だったときは、少し待って最大2回やり直す
+- お金：1回のレスバ（台本＋要約）で AI を2回呼ぶ。Haiku 5.5 なので1回あたり1円もかからないくらい
 
 ## 6. デプロイ（Cloudflare）
 

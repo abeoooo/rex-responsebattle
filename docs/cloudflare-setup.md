@@ -10,7 +10,7 @@
 | | |
 |---|---|
 | 公開先のURL | https://rex-responsebattle.shiomizu.workers.dev |
-| AI | 本物（`USE_MOCK=false`）。レスバは Gemini、掲示板と人物メモは Claude。キーは登録済み（`GEMINI_API_KEY`・`ANTHROPIC_API_KEY`） |
+| AI | 本物（`USE_MOCK=false`）。レスバ・掲示板・人物メモは、どれも Claude。キーは登録済み（`ANTHROPIC_API_KEY`） |
 | 公開のしかた | 手元のPCからコマンドで出す（下の「公開する」） |
 | PRごとのお試しURL | **まだ設定していない** |
 
@@ -76,13 +76,9 @@ npm run deploy
 
 1. API キーを Cloudflare に登録する（**キーはファイルに書かない**）
    ```bash
-   npx wrangler secret put GEMINI_API_KEY
-   ```
-   キーを聞かれるので貼り付けます。
-   Discord でログインした人の「人物メモ」（`docs/discord-login.md`）と、掲示板の AI も使うときは、Claude のキーも登録します。
-   ```bash
    npx wrangler secret put ANTHROPIC_API_KEY
    ```
+   キーを聞かれるので貼り付けます。レスバ・掲示板・人物メモの AI は、どれもこの Claude のキーを使います。
 2. `wrangler.jsonc` の `"USE_MOCK": "true"` を `"false"` に変える
 3. `npm run deploy` で公開し直す
 
