@@ -37,6 +37,7 @@ const NEW_THREAD_WAIT = 60_000;
 const MAX_NEW_THREADS = 10;
 /** スレッドを開いているとき、次のレスがそのスレッドに書き込まれる確率（ほかのスレッドも少しずつ進む） */
 const OPEN_THREAD_BIAS = 0.7;
+const NEAR_BOTTOM = 200; // 下に残っている高さがこれ（px）より小さければ「いちばん下にいる」とみなす
 
 /** 画面に出したレス（書き込まれた日時つき） */
 type ShownPost = { author: number; text: string; postedAt: Date };
@@ -114,10 +115,28 @@ export default function ThreadPage() {
     return () => clearTimeout(timer);
   }, [attempts, canCreate, creating]);
 
-  // 開いているスレッドに新しいレスが増えたら、いちばん下までスクロールする
+  // 見ている人がいま画面のいちばん下あたりにいるか。スクロールするたびに確かめておく
+  // （新しいレスが増える前の位置で判断したいので、state ではなく ref に入れる）
+  const atBottom = useRef(true);
+  useEffect(() => {
+    const check = () => {
+      const rest = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight); // 下に残っている高さ
+      atBottom.current = rest < NEAR_BOTTOM;
+    };
+    check();
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => {
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, [openId]);
+
+  // 開いているスレッドに新しいレスが増えたら、いちばん下までスクロールする。
+  // ただし、上のほうを読んでいるときは動かさない（読んでいる途中で画面が飛ばないように）
   const openCount = openThread?.shown.length ?? 0;
   useEffect(() => {
-    if (openCount > 0) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (openCount > 0 && atBottom.current) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [openCount]);
 
   // スレッドを開く（「NEW」の印も消す）／一覧に戻る
