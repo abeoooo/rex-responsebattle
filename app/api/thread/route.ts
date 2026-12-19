@@ -10,6 +10,9 @@
 //   ・Claude には、スレッドのタイトルと最初のレス（過疎なら1〜3件、それ以外は最大20件）をまとめて JSON で作らせる
 //   ・人気のスレッドは、作ってあるレスを出し切りそうになったら、続きのレスを20件ずつ作って足していく
 //   ・JSON がおかしかったら1回だけやり直す。1日に AI を呼ぶ回数にも上限がある（MAX_AI_CALLS_PER_DAY）
+// - スレッドごとに、今まで遊んだ人の分身（常連。lib/regularRules.ts）を何人か選んで、住人に加える
+//   ・遊んだ人が増えるほど、1つのスレッドに来る常連が増え、常連が多いスレッドほど盛り上がりやすい
+//   ・名前は「（Discord の名前）の分身」（ゲストは「理屈屋の分身」など）。ログインしている人には、自分の分身の ID を返す（「（あなた）」の印）
 // - 環境変数 USE_MOCK=true のときは Claude を呼ばず、data/thread.ts のダミーから1つ作る
 // - 使うモデルは Claude Haiku 5.5（安くて速い）。環境変数 THREAD_MODEL で変えられる
 // APIキー（ANTHROPIC_API_KEY）はサーバー側（このファイル）でだけ使う。ブラウザ側のコードに書かないこと！
@@ -19,6 +22,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextResponse, connection } from "next/server";
 import { MOCK_BOARD, type ThreadData, type ThreadPost } from "@/data/thread";
+import { getAuthConfig, getSessionUser } from "@/lib/authServer";
 import {
   BOARDS,
   POSTS_PER_BATCH,
@@ -26,6 +30,7 @@ import {
   needsMorePosts,
   nextBatchSize,
   popularityOf,
+  popularityOfThread,
   revealTimes,
   shouldCreateThread,
   targetPostCount,
@@ -35,6 +40,8 @@ import {
 import {
   appendPosts,
   readBoard,
+  readRegularNotes,
+  readRegularSources,
   saveGeneratedThread,
   tryStartContinuing,
   tryStartGenerating,
@@ -54,15 +61,17 @@ import {
   type GeneratedThread,
   type ThreadPlan,
   type ThreadRequest,
+  type ThreadResident,
 } from "@/lib/threadRules";
+import { pickRegulars, regularId } from "@/lib/regularRules";
 
-/** 掲示板の住人（全員で共有するので、だれかの分身には入れ替えない） */
-const RESIDENTS = MOCK_BOARD.residents.map(({ name, type }) => ({ name, type }));
+/** 決まった住人（どのスレッドにもいる）。このあとに、スレッドごとの常連が続く */
+const RESIDENTS: ThreadResident[] = MOCK_BOARD.residents.map(({ name, type }) => ({ name, type }));
 
 // 最大実行時間（秒）。返事のあとに AI の返事を待つので長めにする
 export const maxDuration = 60;
 
-export async function GET() {
+export async function GET(req: Request) {
   await connection(); // 毎回その時点の掲示板を返す（作り置きしない）
   const now = Date.now();
   try {
@@ -84,11 +93,23 @@ export async function GET() {
       break;
     }
 
-    const body: BoardResponse = { now, threads, stats };
+    const body: BoardResponse = { now, threads, stats, mine: await myRegularId(req) };
     return NextResponse.json(body);
   } catch (e) {
     console.error("[api/thread]", e);
     return NextResponse.json({ error: "掲示板を読み込めませんでした。" }, { status: 500 });
+  }
+}
+
+/** 見ている人が Discord でログインしていれば、その人の分身の（掲示板での）ID。ログインしていなければ null */
+async function myRegularId(req: Request): Promise<string | null> {
+  const config = getAuthConfig();
+  if (!config) return null;
+  try {
+    const user = await getSessionUser(req, config);
+    return user ? regularId(user.id) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -104,20 +125,23 @@ function runInBackground(task: Promise<void>): void {
 /** AI（またはダミー）に新しいスレッドを作ってもらい、保存する。失敗しても、しばらくしたらまた試す */
 async function createThread(existingTitles: string[]): Promise<void> {
   try {
-    const request: ThreadRequest = { residents: RESIDENTS, existingTitles };
-    // 先に id を決めると、人気度（過疎〜祭り）・最終的なレスの数・板が決まる。
+    // 今まで遊んだ人の分身から、このスレッドに来る常連を選ぶ（読めなくても、決まった住人だけで立てる）
+    const regulars = pickRegulars(await readRegularSources().catch(() => []));
+    const residents = [...RESIDENTS, ...regulars.map((r) => ({ name: r.resident.name, type: r.resident.type, note: r.note }))];
+    const request: ThreadRequest = { residents, existingTitles };
+    // 先に id を決めると、人気度（過疎〜祭り）・最終的なレスの数・板が決まる（常連が多いほど盛り上がりやすい）。
     // スレの型とお題のヒントはランダムに選ぶ（似たようなスレばかりにならないように）
     const id = crypto.randomUUID();
     const plan: ThreadPlan = {
-      count: Math.min(targetPostCount(id), POSTS_PER_BATCH),
-      mood: popularityOf(id),
+      count: Math.min(targetPostCount(id, regulars.length), POSTS_PER_BATCH),
+      mood: popularityOf(id, regulars.length),
       board: BOARDS[boardOf(id)],
       ...pickTopic(),
     };
     const generated =
       process.env.USE_MOCK === "true" ? await mockThread(request, plan) : await generateWithRetry(() => callClaude(request, plan));
-    const thread: ThreadData = { id, ...generated };
-    await saveGeneratedThread(thread);
+    const thread: ThreadData = { id, ...generated, regulars: regulars.map((r) => r.resident) };
+    await saveGeneratedThread(thread, regulars.map((r) => r.note));
   } catch (e) {
     console.error("[api/thread] スレッドを立てられませんでした:", e);
   }
@@ -127,15 +151,24 @@ async function createThread(existingTitles: string[]): Promise<void> {
 async function continueThread(thread: SharedThread): Promise<void> {
   try {
     const count = nextBatchSize(thread);
-    const mood = popularityOf(thread.id);
+    const mood = popularityOfThread(thread);
+    const residents = await residentsForPrompt(thread);
     const more =
       process.env.USE_MOCK === "true"
-        ? await mockMorePosts(thread, count)
-        : await generateWithRetry(() => callClaudeForMore(thread, count, mood));
+        ? await mockMorePosts(residents, count)
+        : await generateWithRetry(() => callClaudeForMore(thread, residents, count, mood));
     await appendPosts(thread, more);
   } catch (e) {
     console.error("[api/thread] スレッドの続きを作れませんでした:", e);
   }
+}
+
+/** AI に見せる、このスレッドの住人（決まった住人と、このスレッドに来た常連。常連には人柄を付ける） */
+async function residentsForPrompt(thread: SharedThread): Promise<ThreadResident[]> {
+  const regulars = thread.regulars ?? [];
+  if (regulars.length === 0) return RESIDENTS;
+  const notes = await readRegularNotes(thread.id).catch(() => [] as string[]);
+  return [...RESIDENTS, ...regulars.map((r, i) => ({ name: r.name, type: r.type, note: notes[i] || "この掲示板で遊んだ人の分身" }))];
 }
 
 /** ダミー：data/thread.ts の ideas から、まだ立っていないものを1つ返す（レスの数は注文に合わせる） */
@@ -147,19 +180,23 @@ async function mockThread(req: ThreadRequest, plan: ThreadPlan): Promise<Generat
   // 住人の数がダミーより少ないときも番号がはみ出さないように、住人の数で割った余りにする
   const n = req.residents.length;
   const posts = idea.posts.map((p) => ({ ...p, author: p.author % n }));
-  return { title: idea.title, createdBy: idea.createdBy % n, posts: [...posts, ...mockLines(plan.count - posts.length)].slice(0, plan.count) };
+  return {
+    title: idea.title,
+    createdBy: idea.createdBy % n,
+    posts: [...posts, ...mockLines(req.residents, plan.count - posts.length)].slice(0, plan.count),
+  };
 }
 
 /** ダミー：続きのレス */
-async function mockMorePosts(_thread: SharedThread, count: number): Promise<ThreadPost[]> {
+async function mockMorePosts(residents: ThreadResident[], count: number): Promise<ThreadPost[]> {
   await new Promise((r) => setTimeout(r, 800));
-  return mockLines(count);
+  return mockLines(residents, count);
 }
 
-/** ダミー：通りすがりや住人の、短い相づちのレスを count 件 */
-function mockLines(count: number): ThreadPost[] {
+/** ダミー：通りすがりや住人（常連もふくむ）の、短い相づちのレスを count 件 */
+function mockLines(residents: ThreadResident[], count: number): ThreadPost[] {
   const lines = ["それな", "わかるｗ", "これはある", "草", "ワイもや", "いやそれは違うやろ", "なんの話してんだっけ", "伸びてて草", "このスレ好き"];
-  const authors = RESIDENTS.length + GUEST_COUNT;
+  const authors = residents.length + GUEST_COUNT;
   return Array.from({ length: Math.max(0, count) }, () => ({
     author: Math.floor(Math.random() * authors),
     text: lines[Math.floor(Math.random() * lines.length)],
@@ -206,7 +243,12 @@ async function callClaude(req: ThreadRequest, plan: ThreadPlan): Promise<Generat
   return parseGeneratedThread(raw, req.residents.length, { minPosts: Math.min(plan.count, 3), maxPosts: plan.count, guests: true });
 }
 
-async function callClaudeForMore(thread: SharedThread, count: number, mood: ThreadPlan["mood"]): Promise<ThreadPost[]> {
-  const raw = await askClaude(buildContinuePrompt(RESIDENTS, thread.title, thread.posts, count, mood, BOARDS[boardOf(thread.id)].label), MORE_POSTS_SCHEMA);
-  return parseMorePosts(raw, RESIDENTS.length, thread.posts.length + 1, count);
+async function callClaudeForMore(
+  thread: SharedThread,
+  residents: ThreadResident[],
+  count: number,
+  mood: ThreadPlan["mood"],
+): Promise<ThreadPost[]> {
+  const raw = await askClaude(buildContinuePrompt(residents, thread.title, thread.posts, count, mood, BOARDS[boardOf(thread.id)].label), MORE_POSTS_SCHEMA);
+  return parseMorePosts(raw, residents.length, thread.posts.length + 1, count);
 }

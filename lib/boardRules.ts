@@ -6,6 +6,7 @@
 //   ・新しいスレッドを立てるのはサーバーだけ。前のスレッドが立ってから NEW_THREAD_INTERVAL たっていたら立てる
 //   ・スレッドごとに「人気度」（過疎・ふつう・人気・祭り）があり、それでレスの数と書き込みの速さが変わる
 //     人気のスレッドは、最初に作ったレスを出し切りそうになったら、続きを AI に作ってもらって足していく
+//   ・今まで遊んだ人の分身（常連。lib/regularRules.ts）が多く来ているスレッドほど、盛り上がりやすい
 // 画面（app/thread/page.tsx）と API（app/api/thread/route.ts）の両方から使う。
 // データベースや画面に頼らないので、単体テスト（tests/boardRules.test.ts）もできる。
 
@@ -14,11 +15,17 @@ import type { ThreadData } from "@/data/thread";
 /** 全員で共有するスレッド。createdAt はスレッドが立った時刻（ミリ秒） */
 export type SharedThread = ThreadData & { createdAt: number };
 
-/** 掲示板全体の数（画面の「総スレ数・総レス数」と、板ごとのスレ数に使う） */
-export type BoardStats = { threads: number; posts: number; byBoard: Record<string, number> };
+/**
+ * 掲示板全体の数（板ごとのスレ数などに使う）。
+ * regulars は、常連として掲示板に来ることのある分身の数（今まで遊んだ人の数）
+ */
+export type BoardStats = { threads: number; posts: number; byBoard: Record<string, number>; regulars?: number };
 
-/** API（GET /api/thread）が返すもの。now はサーバーの時刻（画面の時計がずれていても、そろえられるように） */
-export type BoardResponse = { now: number; threads: SharedThread[]; stats: BoardStats };
+/**
+ * API（GET /api/thread）が返すもの。now はサーバーの時刻（画面の時計がずれていても、そろえられるように）。
+ * mine は、見ている人がログインしていれば、その人の分身の ID（「（あなた）」の印を付けるため）
+ */
+export type BoardResponse = { now: number; threads: SharedThread[]; stats: BoardStats; mine?: string | null };
 
 /**
  * 板（スレッドのジャンル）。スレッドごとに1つ。
@@ -70,17 +77,19 @@ export function boardOf(id: string): BoardKey {
  *   gapMin/gapMax     … レスとレスのあいだの時間（ミリ秒）。この範囲で毎回ばらつかせて、人っぽくする
  */
 export const POPULARITY = {
-  dead: { label: "過疎", weight: 30, minPosts: 1, maxPosts: 3, gapMin: 30_000, gapMax: 240_000 },
-  normal: { label: "ふつう", weight: 42, minPosts: 8, maxPosts: 16, gapMin: 4_000, gapMax: 15_000 },
-  hot: { label: "人気", weight: 21, minPosts: 30, maxPosts: 60, gapMin: 2_000, gapMax: 7_000 },
-  festival: { label: "祭り", weight: 7, minPosts: 100, maxPosts: 150, gapMin: 1_000, gapMax: 4_000 },
+  // 本物よりは速いが、見ていて「立った瞬間に何十件も付く」ことはない速さ（平均の間隔：過疎 3分半・ふつう 38秒・人気 19秒・祭り 7秒半）
+  // 例：ふつう 12件は約7分、人気 40件は約12分、祭り 120件は約15分で付く
+  dead: { label: "過疎", weight: 30, minPosts: 1, maxPosts: 3, gapMin: 60_000, gapMax: 360_000 },
+  normal: { label: "ふつう", weight: 42, minPosts: 8, maxPosts: 16, gapMin: 15_000, gapMax: 60_000 },
+  hot: { label: "人気", weight: 21, minPosts: 30, maxPosts: 60, gapMin: 8_000, gapMax: 30_000 },
+  festival: { label: "祭り", weight: 7, minPosts: 100, maxPosts: 150, gapMin: 3_000, gapMax: 12_000 },
 } as const;
 export type Popularity = keyof typeof POPULARITY;
 
 /** 1回の AI 呼び出しで作るレスの数の上限（多すぎると返事が遅くなり、途中で切れやすい） */
 export const POSTS_PER_BATCH = 20;
-/** 最初に作ったレスの残りがこの時間（ミリ秒）を切ったら、続きを作り始める */
-export const CONTINUE_LEAD = 30_000;
+/** 最初に作ったレスの残りがこの時間（ミリ秒）を切ったら、続きを作り始める（AI が続きを作るのに 10〜20 秒かかるので、余裕を持たせる） */
+export const CONTINUE_LEAD = 60_000;
 /** 最後のレスからこれ以上（ミリ秒）たったスレッドは、もう伸ばさない（だれも見ていないあいだに止まったスレッドは、そのまま落ちる） */
 export const CONTINUE_WINDOW = 3 * 60_000;
 /** 1日（24時間）に AI を呼ぶ回数の上限（スレッドを立てる・続きを作る、の合計。お金の上限） */
@@ -109,19 +118,40 @@ function unitHash(text: string): number {
   return (h >>> 0) / 4294967296;
 }
 
-/** スレッドの人気度。スレッドの id から決まる（だれが・いつ計算しても同じ。データベースに保存しなくてよい） */
-export function popularityOf(id: string): Popularity {
+/**
+ * 人気度ごとのなりやすさ（合計 100）。常連（今まで遊んだ人の分身）がスレッドに多くいるほど、盛り上がりやすい。
+ * 常連1人ごとに、過疎が 5 減り、人気が 3、祭りが 2 増える（4人いれば 過疎 10・ふつう 42・人気 33・祭り 15）
+ */
+export function popularityWeights(regulars = 0): Record<Popularity, number> {
+  const k = Math.max(0, Math.min(4, regulars));
+  return {
+    dead: POPULARITY.dead.weight - 5 * k,
+    normal: POPULARITY.normal.weight,
+    hot: POPULARITY.hot.weight + 3 * k,
+    festival: POPULARITY.festival.weight + 2 * k,
+  };
+}
+
+/**
+ * スレッドの人気度。スレッドの id と、来ている常連の数から決まる（だれが・いつ計算しても同じ。データベースに保存しなくてよい）
+ */
+export function popularityOf(id: string, regulars = 0): Popularity {
   let r = unitHash(`${id}:popularity`) * 100;
-  for (const [key, p] of Object.entries(POPULARITY) as [Popularity, (typeof POPULARITY)[Popularity]][]) {
-    if (r < p.weight) return key;
-    r -= p.weight;
+  for (const [key, weight] of Object.entries(popularityWeights(regulars)) as [Popularity, number][]) {
+    if (r < weight) return key;
+    r -= weight;
   }
   return "normal";
 }
 
+/** スレッドの人気度（スレッドに保存してある常連の数も入れて計算する） */
+export function popularityOfThread(thread: Pick<SharedThread, "id" | "regulars">): Popularity {
+  return popularityOf(thread.id, thread.regulars?.length ?? 0);
+}
+
 /** このスレッドが最終的に何件までレスが付くか（人気度の範囲の中で、id から決まる） */
-export function targetPostCount(id: string): number {
-  const p = POPULARITY[popularityOf(id)];
+export function targetPostCount(id: string, regulars = 0): number {
+  const p = POPULARITY[popularityOf(id, regulars)];
   return p.minPosts + Math.floor(unitHash(`${id}:target`) * (p.maxPosts - p.minPosts + 1));
 }
 
@@ -169,14 +199,14 @@ export function revealTimes(thread: Pick<SharedThread, "id" | "createdAt" | "pos
  * ・最後のレスから時間がたちすぎていない（だれも見ていないあいだに止まったスレッドは伸ばさない）
  */
 export function needsMorePosts(thread: SharedThread, now: number): boolean {
-  if (thread.posts.length === 0 || thread.posts.length >= targetPostCount(thread.id)) return false;
+  if (thread.posts.length === 0 || thread.posts.length >= targetPostCount(thread.id, thread.regulars?.length ?? 0)) return false;
   const last = revealTimes(thread).at(-1)!;
   return last - now < CONTINUE_LEAD && now - last < CONTINUE_WINDOW;
 }
 
 /** 続きを作るなら、何件作るか */
 export function nextBatchSize(thread: SharedThread): number {
-  return Math.max(0, Math.min(POSTS_PER_BATCH, targetPostCount(thread.id) - thread.posts.length));
+  return Math.max(0, Math.min(POSTS_PER_BATCH, targetPostCount(thread.id, thread.regulars?.length ?? 0) - thread.posts.length));
 }
 
 /** 時刻 now の時点で、何件目までのレスが見えているか */
