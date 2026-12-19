@@ -8,7 +8,7 @@
 "use client";
 
 import { createContext, useContext, type MouseEvent } from "react";
-import { FILLER_POSTS, RELATED_REPLIES, SPECTATOR_REPLIES, type SpectatorReply } from "@/components/timelineFillers";
+import { FILLER_POSTS, RELATED_REPLIES, SEARCH_LINE_REPLIES, SPECTATOR_REPLIES, type SpectatorReply } from "@/components/timelineFillers";
 
 /** 投稿に出す数字（返信・リポスト・いいね・表示回数）。タイムラインと詳細で同じ数字にするために、ここで決める */
 export type Counts = { replies: number; reposts: number; likes: number; views: number };
@@ -37,7 +37,7 @@ export const fillerCounts = (likes: number): Counts => ({
 
 /** 観客の返信など、アイコンが絵文字のふつうの投稿の数字。SimplePost の表示と同じ式 */
 export const simpleCounts = (likes: number): Counts => ({
-  replies: 0,
+  replies: Math.round(likes / 40),
   reposts: Math.round(likes / 9),
   likes,
   views: likes * 23 + 15,
@@ -64,35 +64,64 @@ const hashOf = (s: string) => {
   return h;
 };
 
-/** トレンドのワードに出す返信の書き方。ワードを入れて、そのトレンドへの反応にする */
-const TOPIC_REPLY_TEMPLATES: ((word: string) => string)[] = [
-  (w) => `${w}の続き、どこで見られますか？`,
-  (w) => `${w}、私も同じこと考えてました`,
-  (w) => `${w}って、もっと詳しく知りたいです`,
-  (w) => `${w}の話、朝から気になってました`,
-  (w) => `${w}にはまだ言いたいことがあります`,
-  (w) => `${w}、これは続報待ちですね`,
+/** 投稿への返信が足りないときに足す、どの投稿にも合う反応 */
+const REACTIONS: string[] = [
+  "なるほど、そういう見方もありますね",
+  "ちょっと笑いました",
+  "同じ意見です",
+  "もう少し詳しく教えてください",
+  "それは気になりますね",
+  "ほんとそれです",
+  "わかりみが深いです",
+  "ここまで読みました",
+  "続きがあったら教えてください",
+  "これは議論になりそう",
+  "言いたいことはわかります",
+  "読んでいて楽しかったです",
+  "うーん、もう一回考えてみます",
+  "ちょっと意外でした",
+  "シェアしておきます",
+  "このやりとり好きです",
+  "それでいいと思います",
+  "面白い視点ですね",
+  "もっと見たいです",
+  "おつかれさまです",
 ];
 
-/** トレンドの検索結果の投稿への返信（ワードごとに、いつも同じ2件） */
-const topicRepliesOf = (word: string): SpectatorReply[] => {
-  const h = hashOf(word);
-  return [0, 1].map((k) => {
-    const a = SPECTATOR_REPLIES[(h + k * 3) % SPECTATOR_REPLIES.length];
-    const t = TOPIC_REPLY_TEMPLATES[(h + k * 2) % TOPIC_REPLY_TEMPLATES.length];
-    return { name: a.name, handle: a.handle, icon: a.icon, text: t(word) };
-  });
-};
+/** 投稿の本文に入っている、トレンドの一言（SEARCH_LINE_REPLIES のキー）を探す。長い言葉を優先 */
+const lineKeyOf = (text: string): string | undefined =>
+  Object.keys(SEARCH_LINE_REPLIES)
+    .filter((k) => text.includes(k))
+    .sort((a, b) => b.length - a.length)[0];
 
-/** 投稿への返信。その人の投稿に決めた返信があればそれ、なければトレンドのワードに合わせた返信 */
-export const repliesOfPost = (p: Pick<PostMeta, "handle" | "topic">): SpectatorReply[] => {
-  const related = repliesFor(p.handle);
-  if (related.length > 0 || !p.topic) return related;
-  return topicRepliesOf(p.topic);
+/**
+ * 投稿への返信。数は、タイムラインで出している「コメントの数」と同じにする（足りない分は、反応で埋める）。
+ * 中身は、その人の投稿に決めた返信 → トレンドの一言に合わせた返信 → どの投稿にも合う反応、の順。
+ */
+export const repliesOfPost = (p: Pick<PostMeta, "postId" | "handle" | "topic" | "text" | "counts">): SpectatorReply[] => {
+  const n = p.counts.replies;
+  const h = hashOf(p.postId ?? p.text);
+  const authored = repliesFor(p.handle);
+  const lineKey = p.topic ? lineKeyOf(p.text) : undefined;
+  const base: SpectatorReply[] =
+    authored.length > 0
+      ? authored
+      : lineKey
+        ? SEARCH_LINE_REPLIES[lineKey].map((text, k) => {
+            const a = SPECTATOR_REPLIES[(h + k * 3) % SPECTATOR_REPLIES.length];
+            return { name: a.name, handle: a.handle, icon: a.icon, text };
+          })
+        : [];
+  const list = [...base];
+  for (let i = 0; list.length < n; i++) {
+    const a = SPECTATOR_REPLIES[(h + i * 7 + 1) % SPECTATOR_REPLIES.length];
+    list.push({ name: a.name, handle: a.handle, icon: a.icon, text: REACTIONS[(h + i) % REACTIONS.length] });
+  }
+  return list.slice(0, n);
 };
 
 /** 投稿を引用したポスト（返信と同じ内容を、逆の順番で出す。元の投稿は引用の下に出す） */
-export const quotesOfPost = (p: Pick<PostMeta, "handle" | "topic">): SpectatorReply[] => [...repliesOfPost(p)].reverse();
+export const quotesOfPost = (p: Pick<PostMeta, "postId" | "handle" | "topic" | "text" | "counts">): SpectatorReply[] => [...repliesOfPost(p)].reverse();
 
 /** 三点リーダーのボタン。押すとメニューを開く（Provider の外では、ただの飾り） */
 export function PostMenuButton({ meta }: { meta?: PostMeta }) {
