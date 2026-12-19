@@ -7,6 +7,10 @@
 // 4. 開始ボタンを押すと、バトル画面（/battle）へ進む
 //
 // この画面だけは PC の横長の画面が前提（ほかの画面はスマホ縦）。
+// 会場のスクリーンに映すので、スクロールなしで1画面に収める。
+// そのために、画面全体を「横 1600 × 縦 900 の紙」として作り、ブラウザの大きさに合わせて丸ごと拡大・縮小している
+// （スライドを映すときと同じ考え方。小さい PC でも大きいプロジェクターでも、同じ見た目になる）。
+// なので、この画面では、画面の幅で見た目を切り替える書き方（sm: lg: 2xl: など）は使わない。
 //
 // ※ レスバ（口論バトル）のことは、バトルが始まるまで内緒にする。
 //   なので、この画面は「みんなの性格診断の結果が集まる画面」に見せる。
@@ -34,7 +38,10 @@ import {
 
 const POLL_INTERVAL_MS = 2000; // 参加者の一覧を更新する間隔
 const HOST_ROOM_KEY = "rex-host-room-code"; // 再読み込みしても同じ部屋を使えるように、部屋コードを覚えておく
-const QR_SIZE_PX = 320; // QR コードの大きさ。会場の後ろの席からでも読めるように大きめにする
+const QR_SIZE_PX = 300; // QR コードの大きさ。会場の後ろの席からでも読めるように大きめにする
+// 画面の設計上の大きさ。これより大きい・小さいブラウザでは、この大きさで作った画面を丸ごと拡大・縮小して合わせる
+const STAGE_WIDTH = 1600;
+const STAGE_HEIGHT = 900;
 
 /** 軸の左右の意味（バーの両端に出す） */
 const AXIS_WORDS: Record<AxisKey, [string, string]> = {
@@ -68,6 +75,21 @@ export default function HostPage() {
   const [pastPeople, setPastPeople] = useState<PastPerson[] | "loading" | null>(null);
   const opened = useRef(false);
   const qrCanvas = useRef<HTMLCanvasElement>(null); // QR コードを描く場所
+  // 画面をブラウザに合わせるための倍率と、そのときの画面の大きさ（まだ測っていない間は null）
+  const [stage, setStage] = useState<{ scale: number; width: number; height: number } | null>(null);
+
+  // ブラウザの大きさを測って、画面が1画面にちょうど収まる倍率を決める（大きさが変わったら測り直す）
+  useEffect(() => {
+    const fit = () => {
+      const { clientWidth, clientHeight } = document.documentElement;
+      // 横と縦のうち、きついほうに合わせる。余ったほうは、画面を広く使う（横長の画面なら、横に広がる）
+      const scale = Math.min(clientWidth / STAGE_WIDTH, clientHeight / STAGE_HEIGHT);
+      setStage({ scale, width: clientWidth / scale, height: clientHeight / scale });
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
 
   /** 部屋を用意する。forceNew が false なら、前に作った部屋がまだ待機中のとき、それを使う */
   const openRoom = async (forceNew: boolean) => {
@@ -180,93 +202,101 @@ export default function HostPage() {
   const maxPlayers = room?.maxPlayers ?? 4;
 
   return (
-    <main className="flex min-h-dvh flex-col gap-8 bg-zinc-100 px-10 py-8 text-zinc-900">
-      <header className="flex items-end justify-between">
-        <div>
-          <p className="text-lg font-bold tracking-widest text-zinc-600">MBTI風 性格診断</p>
-          <h1 className="text-5xl font-black">みんなのタイプ</h1>
-        </div>
-        <div className="text-right">
-          <p className="text-3xl font-bold text-zinc-700">
-            <span className="text-6xl font-black text-zinc-900">{participants.length}</span> / {maxPlayers} 人
-          </p>
-          {diagnosing.length > 0 && <p className="text-xl font-bold text-amber-600">診断中：{diagnosing.length}人</p>}
-        </div>
-      </header>
-
-      {error && <p className="rounded-xl border-2 border-rose-300 bg-rose-100 px-5 py-3 text-xl font-bold text-rose-800">{error}</p>}
-
-      <div className="grid flex-1 grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        {/* 左：スマホ用の入口 */}
-        <section className="flex flex-col items-center justify-center gap-5 rounded-3xl border-2 border-zinc-300 bg-white p-8 text-center">
-          <p className="text-2xl font-black 2xl:text-3xl">スマホで読み取って診断しよう</p>
-          {/* QR コード。まわりに白い余白がないと読み取りにくいので、白い枠の中に描く */}
-          <div className="rounded-2xl border-2 border-zinc-200 bg-white p-2">
-            {/* 画面の高さが低い PC では、はみ出さないように小さく表示する（style の大きさは、見た目だけを変える） */}
-            <canvas
-              ref={qrCanvas}
-              width={QR_SIZE_PX}
-              height={QR_SIZE_PX}
-              style={{ width: `min(${QR_SIZE_PX}px, 36vh)`, height: `min(${QR_SIZE_PX}px, 36vh)` }}
-              aria-label="参加用の QR コード"
-            />
-          </div>
+    // 外側：ブラウザの画面いっぱいに固定する（スクロールは出さない）
+    <div className="fixed inset-0 overflow-hidden bg-zinc-100">
+      <main
+        className="relative flex origin-top-left flex-col gap-6 bg-zinc-100 px-10 py-7 text-zinc-900"
+        // 設計上の大きさで作って、倍率をかけてブラウザにぴったり合わせる。測り終わるまでは見せない（一瞬ずれて見えるのを防ぐ）
+        style={
+          stage
+            ? { width: stage.width, height: stage.height, transform: `scale(${stage.scale})` }
+            : { width: STAGE_WIDTH, height: STAGE_HEIGHT, visibility: "hidden" }
+        }
+      >
+        <header className="flex items-end justify-between">
           <div>
-            <p className="text-lg font-bold text-zinc-600">部屋コード</p>
-            <p className="font-mono text-6xl font-black tracking-[0.2em]">{room?.code ?? "····"}</p>
+            <p className="text-lg font-bold tracking-widest text-zinc-600">MBTI風 性格診断</p>
+            <h1 className="text-5xl font-black">みんなのタイプ</h1>
           </div>
-          <p className="font-mono text-base break-all text-zinc-600">{joinUrl}</p>
-        </section>
+          <div className="text-right">
+            <p className="text-3xl font-bold text-zinc-700">
+              <span className="text-6xl font-black text-zinc-900">{participants.length}</span> / {maxPlayers} 人
+            </p>
+            {diagnosing.length > 0 && <p className="text-xl font-bold text-amber-600">診断中：{diagnosing.length}人</p>}
+          </div>
+        </header>
 
-        {/* 右：参加者の一覧。診断が終わった人 → 診断中の人 → 空いている席（点線）の順に並べる */}
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {Array.from({ length: maxPlayers }, (_, i) => {
-            const user = diagnosing[i - participants.length];
-            if (!participants[i] && user) return <DiagnosingCard key={`diagnosing-${i}`} user={user} />;
-            return (
-              <ParticipantCard
-                key={participants[i]?.id ?? `empty-${i}`}
-                index={i}
-                participant={participants[i]}
-                onRemove={removePerson}
+        {error && <p className="rounded-xl border-2 border-rose-300 bg-rose-100 px-5 py-3 text-xl font-bold text-rose-800">{error}</p>}
+
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-6">
+          {/* 左：スマホ用の入口 */}
+          <section className="flex min-h-0 flex-col items-center justify-center gap-4 rounded-3xl border-2 border-zinc-300 bg-white p-7 text-center">
+            <p className="text-3xl font-black">スマホで読み取って診断しよう</p>
+            {/* QR コード。まわりに白い余白がないと読み取りにくいので、白い枠の中に描く */}
+            <div className="rounded-2xl border-2 border-zinc-200 bg-white p-2">
+              <canvas
+                ref={qrCanvas}
+                width={QR_SIZE_PX}
+                height={QR_SIZE_PX}
+                aria-label="参加用の QR コード"
               />
-            );
-          })}
-        </section>
-      </div>
+            </div>
+            <div>
+              <p className="text-lg font-bold text-zinc-600">部屋コード</p>
+              <p className="font-mono text-6xl font-black tracking-[0.2em]">{room?.code ?? "····"}</p>
+            </div>
+            <p className="font-mono text-base break-all text-zinc-600">{joinUrl}</p>
+          </section>
 
-      {/* いちばん下に貼り付ける。画面が小さくて中身がはみ出しても、開始ボタンはいつも見える */}
-      <footer className="sticky bottom-0 -mx-10 -mb-8 flex items-center justify-between gap-6 bg-zinc-100 px-10 py-5">
-        <div className="flex items-center gap-3">
-          <button onClick={() => openRoom(true)} className="rounded-full border-2 border-zinc-400 bg-white px-6 py-3 text-base font-bold text-zinc-900">
-            新しい部屋を作り直す
-          </button>
-          <button
-            onClick={openPastPeople}
-            disabled={!room || !waiting || participants.length >= maxPlayers}
-            className="rounded-full border-2 border-zinc-400 bg-white px-6 py-3 text-base font-bold text-zinc-900 disabled:opacity-30"
-          >
-            前に診断した人を呼ぶ
-          </button>
+          {/* 右：参加者の一覧。診断が終わった人 → 診断中の人 → 空いている席（点線）の順に並べる */}
+          <section className="grid min-h-0 grid-cols-2 grid-rows-2 gap-4">
+            {Array.from({ length: maxPlayers }, (_, i) => {
+              const user = diagnosing[i - participants.length];
+              if (!participants[i] && user) return <DiagnosingCard key={`diagnosing-${i}`} user={user} />;
+              return (
+                <ParticipantCard
+                  key={participants[i]?.id ?? `empty-${i}`}
+                  index={i}
+                  participant={participants[i]}
+                  onRemove={removePerson}
+                />
+              );
+            })}
+          </section>
         </div>
-        <div className="flex items-center gap-5">
-          <p className={`text-2xl font-bold ${participants.length < MIN_PLAYERS_TO_START ? "text-zinc-700" : "text-emerald-600"}`}>
-            {participants.length < MIN_PLAYERS_TO_START
-              ? `${MIN_PLAYERS_TO_START}人そろうと次へ進めます`
-              : "準備OK！"}
-          </p>
-          <button
-            onClick={start}
-            disabled={!room || !canStart(room) || starting}
-            className="rounded-full bg-zinc-900 px-12 py-5 text-2xl font-black text-white disabled:opacity-30"
-          >
-            {starting ? "準備中…" : START_LABEL}
-          </button>
-        </div>
-      </footer>
 
-      {pastPeople && <PastPeopleDialog people={pastPeople} onPick={callPerson} onClose={() => setPastPeople(null)} />}
-    </main>
+        <footer className="flex items-center justify-between gap-6">
+          <div className="flex items-center gap-3">
+            <button onClick={() => openRoom(true)} className="rounded-full border-2 border-zinc-400 bg-white px-6 py-3 text-base font-bold text-zinc-900">
+              新しい部屋を作り直す
+            </button>
+            <button
+              onClick={openPastPeople}
+              disabled={!room || !waiting || participants.length >= maxPlayers}
+              className="rounded-full border-2 border-zinc-400 bg-white px-6 py-3 text-base font-bold text-zinc-900 disabled:opacity-30"
+            >
+              前に診断した人を呼ぶ
+            </button>
+          </div>
+          <div className="flex items-center gap-5">
+            <p className={`text-2xl font-bold ${participants.length < MIN_PLAYERS_TO_START ? "text-zinc-700" : "text-emerald-600"}`}>
+              {participants.length < MIN_PLAYERS_TO_START
+                ? `${MIN_PLAYERS_TO_START}人そろうと次へ進めます`
+                : "準備OK！"}
+            </p>
+            <button
+              onClick={start}
+              disabled={!room || !canStart(room) || starting}
+              className="rounded-full bg-zinc-900 px-12 py-5 text-2xl font-black text-white disabled:opacity-30"
+            >
+              {starting ? "準備中…" : START_LABEL}
+            </button>
+          </div>
+        </footer>
+
+        {pastPeople && <PastPeopleDialog people={pastPeople} onPick={callPerson} onClose={() => setPastPeople(null)} />}
+      </main>
+    </div>
   );
 }
 
@@ -284,8 +314,8 @@ function PastPeopleDialog({
   const found = people === "loading" ? [] : searchPastPeople(people, query);
 
   return (
-    // 外側の暗いところを押すと閉じる
-    <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/50 p-8" onClick={onClose}>
+    // 外側の暗いところを押すと閉じる。absolute で、拡大・縮小している画面（main）全体に重ねる
+    <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/50 p-8" onClick={onClose}>
       <div
         role="dialog"
         aria-label="前に診断した人"
@@ -327,7 +357,7 @@ function PastPeopleDialog({
         ) : found.length === 0 ? (
           <p className="py-10 text-center text-2xl font-bold text-zinc-600">「{query.trim()}」に当てはまる人はいません</p>
         ) : (
-          <ul className="grid grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2">
+          <ul className="grid grid-cols-2 gap-3 overflow-y-auto">
             {found.map((person) => (
               <li key={person.id}>
                 <button
@@ -371,16 +401,16 @@ const isDiscordIcon = (url: string) => url.startsWith("https://cdn.discordapp.co
 /** 診断している途中の人のカード。名前とアイコンだけを出して、「診断中」と表示する */
 function DiagnosingCard({ user }: { user: RoomUser }) {
   return (
-    <div className="flex min-h-40 flex-col justify-center gap-5 rounded-3xl border-2 border-dashed border-amber-500 bg-amber-50 p-7">
+    <div className="flex min-h-0 flex-col justify-center gap-4 overflow-hidden rounded-3xl border-2 border-dashed border-amber-500 bg-amber-50 p-6">
       <div className="flex items-center gap-4">
         {isDiscordIcon(user.iconUrl) ? (
           // Discord のアイコン。外のサイトの画像なので、Next.js の画像の仕組み（next/image）は使わず、そのまま表示する
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={user.iconUrl} alt="" className="size-14 shrink-0 rounded-full bg-zinc-300 object-cover 2xl:size-16" />
+          <img src={user.iconUrl} alt="" className="size-14 shrink-0 rounded-full bg-zinc-300 object-cover" />
         ) : (
-          <span className="size-14 shrink-0 rounded-full bg-zinc-300 2xl:size-16" />
+          <span className="size-14 shrink-0 rounded-full bg-zinc-300" />
         )}
-        <p className="min-w-0 flex-1 truncate text-2xl font-black 2xl:text-3xl">{user.name}</p>
+        <p className="min-w-0 flex-1 truncate text-2xl font-black">{user.name}</p>
       </div>
       <p className="flex items-center gap-3 text-2xl font-black text-amber-600">
         {/* 点滅する丸：いま診断している途中だと伝える */}
@@ -406,7 +436,7 @@ function ParticipantCard({
 }) {
   if (!participant) {
     return (
-      <div className="flex min-h-40 items-center justify-center rounded-3xl border-2 border-dashed border-zinc-400 text-zinc-600">
+      <div className="flex min-h-0 items-center justify-center rounded-3xl border-2 border-dashed border-zinc-400 text-zinc-600">
         <p className="text-2xl font-bold">参加を待っています…</p>
       </div>
     );
@@ -417,19 +447,19 @@ function ParticipantCard({
   const archetype = archetypeOf(profile.scores);
   const style = SLOT_STYLES[index % SLOT_STYLES.length];
   return (
-    <div className="flex min-h-40 flex-col justify-center gap-5 rounded-3xl border-2 border-zinc-300 bg-white p-7">
+    <div className="flex min-h-0 flex-col justify-center gap-4 overflow-hidden rounded-3xl border-2 border-zinc-300 bg-white p-6">
       {/* 1行目：アイコンと名前（名前が長くても切れにくいように、タイプとは行を分けている） */}
       <div className="flex items-center gap-4">
         {user && isDiscordIcon(user.iconUrl) ? (
           // Discord のアイコン。外のサイトの画像なので、Next.js の画像の仕組み（next/image）は使わず、そのまま表示する
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={user.iconUrl} alt="" className="size-14 shrink-0 rounded-full bg-zinc-300 object-cover 2xl:size-16" />
+          <img src={user.iconUrl} alt="" className="size-14 shrink-0 rounded-full bg-zinc-300 object-cover" />
         ) : (
-          <span className={`flex size-14 shrink-0 items-center justify-center rounded-full text-2xl font-black 2xl:size-16 ${style.badge}`}>
+          <span className={`flex size-14 shrink-0 items-center justify-center rounded-full text-2xl font-black ${style.badge}`}>
             {index + 1}
           </span>
         )}
-        <p className="min-w-0 flex-1 truncate text-2xl font-black 2xl:text-3xl">{avatar.name}</p>
+        <p className="min-w-0 flex-1 truncate text-2xl font-black">{avatar.name}</p>
         {/* 呼んだ人には印を付けて、外せるようにする（その場で診断した人には出さない） */}
         {participant.past && (
           <>
@@ -445,12 +475,12 @@ function ParticipantCard({
       </div>
       {/* 2行目：タイプ（4文字。例：ENTP）と、その説明 */}
       <div className="flex items-center gap-4">
-        <p className={`shrink-0 text-4xl font-black tracking-wider 2xl:text-5xl ${style.text}`}>{profile.type}</p>
-        <p className="min-w-0 text-lg leading-snug text-zinc-800 2xl:text-xl">
+        <p className={`shrink-0 text-4xl font-black tracking-wider ${style.text}`}>{profile.type}</p>
+        <p className="min-w-0 text-lg leading-snug text-zinc-800">
           <span className={`font-black ${style.text}`}>{profile.archetype}</span>：{archetype.description}
         </p>
       </div>
-      <ul className="grid grid-cols-2 gap-x-6 gap-y-3 2xl:gap-y-4">
+      <ul className="grid grid-cols-2 gap-x-6 gap-y-3">
         {AXIS_KEYS.map((axis) => (
           <AxisBar key={axis} axis={axis} score={profile.scores[axis]} barColor={style.bar} />
         ))}
@@ -468,7 +498,7 @@ function AxisBar({ axis, score, barColor }: { axis: AxisKey; score: number; barC
   return (
     <li className="space-y-1">
       {/* 寄っている側は黒い太字、反対側は少しうすくする（うすくしすぎると、遠くから読めない） */}
-      <div className="flex justify-between text-base text-zinc-500 2xl:text-lg">
+      <div className="flex justify-between text-base text-zinc-500">
         <span className={score > 0 ? "font-black text-zinc-900" : ""}>
           {left} {leftWord}
         </span>
