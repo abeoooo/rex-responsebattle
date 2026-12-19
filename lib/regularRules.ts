@@ -1,7 +1,8 @@
 // このファイルは何をするか：
 // 「AIの掲示板」（/thread）に、今まで遊んだ人の分身を「常連」として住ませるための決まりごとを置く。
 //   ・前に診断した人（の分身）の中から、スレッドごとに何人かを選ぶ（pickRegulars）
-//     遊んだ人が増えるほど、1つのスレッドに来る常連も増える（regularCountFor）
+//     遊んだ人が4人いれば、どのスレッドにも4人来る（regularCountFor）。遊んだ人が増えるほど、顔ぶれが入れ替わる
+//   ・スレッドを立てる人（スレ主）を選ぶ。常連がいれば、だいたい6割は常連がスレ主になる（pickStarter）
 //     なるべく別々の部屋で遊んだ人を選ぶ（ふだん絡まない人どうしが、同じスレッドで出会うように）
 //   ・掲示板に出す名前と ID（toRegularResident）
 //     名前は「（診断のときの名前）の分身」。Discord でログインした人は Discord の名前になる（ユーザーが決めた。docs/decisions.md）。
@@ -28,13 +29,25 @@ export type RegularSource = { key: string; room: string; avatar: Avatar; persona
 /** 選んだ常連。resident は掲示板に出す名前と ID、note は AI にだけ伝える人柄（画面には出さない） */
 export type PickedRegular = { resident: Resident; note: string };
 
+/** 常連がいるスレッドで、常連がスレ主になる割合 */
+export const REGULAR_STARTER_RATE = 0.6;
+
 /**
- * 1つのスレッドに来る常連の数。遊んだ人（候補）が増えるほど増える。
- * 1人 → 1人、2〜3人 → 2人、4〜8人 → 3人、9人以上 → 4人
+ * 1つのスレッドに来る常連の数。候補がいれば、できるだけ多く（上限 MAX_REGULARS 人）来る。
+ * 1人 → 1人、2人 → 2人、3人 → 3人、4人以上 → 4人
  */
 export function regularCountFor(poolSize: number): number {
   if (poolSize <= 0) return 0;
-  return Math.min(poolSize, MAX_REGULARS, 1 + Math.floor(Math.sqrt(poolSize)));
+  return Math.min(poolSize, MAX_REGULARS);
+}
+
+/**
+ * スレ主（スレッドを立てる人）の番号を選ぶ。番号は、決まった住人（fixedCount 人）のあとに常連（regularCount 人）が続く。
+ * 常連がいれば、REGULAR_STARTER_RATE の割合で常連のだれか、そうでなければ決まった住人のだれか
+ */
+export function pickStarter(fixedCount: number, regularCount: number, random: () => number = Math.random): number {
+  if (regularCount > 0 && random() < REGULAR_STARTER_RATE) return fixedCount + Math.floor(random() * regularCount);
+  return Math.floor(random() * fixedCount);
 }
 
 /** 文字から、8文字の ID を作る（同じ文字なら、いつ計算しても同じ ID） */

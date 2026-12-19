@@ -77,6 +77,7 @@ export const TOPIC_SEEDS = [
 export type ThreadPlan = {
   count: number;
   mood: ThreadMood;
+  starter?: number; // スレッドを立てる住人の番号（決めていなければ AI におまかせ）
   board?: { label: string; about: string };
   kind?: string;
   seed?: string;
@@ -174,7 +175,7 @@ export const THREAD_SYSTEM_PROMPT = `あなたは、匿名掲示板「3ちゃん
 - 「常連」と書いてある住人は、この掲示板で遊んだ人間の分身（コテハン）。書いてある人柄と口調で書き込む。
   常連は別々の場所から来た人どうしで、ふだんは接点がない。性格が違っても意外と話が合って仲良くなったり、からかい合ったり、同じものにハマっていて盛り上がったりと、常連どうしでよく絡む。
   常連が2人以上いて、レスの数が足りれば、常連どうしが>>で返し合うやりとりを1往復以上入れる（意外な共通点で意気投合する、ツッコミ合う、片方がもう片方をかばう、など）。
-  常連がいるスレッドでは、レスの数が足りれば、常連は全員1回以上書き込む。人柄に書いてある趣味や興味は、話題に合うときだけ出す（毎回ねじ込まない）。
+  常連がいるスレッドでは、レスの数が足りれば、常連は全員1回以上書き込む。常連はこの掲示板の主役なので、レス全体の4割くらいは常連が書く（決まった住人や通りすがりより目立つ）。人柄に書いてある趣味や興味は、話題に合うときだけ出す（毎回ねじ込まない）。
 - 通りすがりは、タイプの決まっていない一般の人。ROMってた人、たまたま来た人、ちょっと口の悪い人、初心者っぽい人など、いろいろな人にする。
 
 ■ スレッドのタイトル（40文字以内）
@@ -228,7 +229,7 @@ ${authorList(req.residents)}
 もう立っているスレッド：
 ${titles}
 
-住人（常連もふくむ）の誰か1人が、新しいスレッドを1つ立ててください。
+${plan.starter !== undefined && req.residents[plan.starter] ? `${plan.starter}番の「${req.residents[plan.starter].name}」が、新しいスレッドを1つ立ててください（createdBy は ${plan.starter}）。その人の人柄や興味に合ったスレにする。` : "住人（常連もふくむ）の誰か1人が、新しいスレッドを1つ立ててください。"}
 注文：
 - 板：${plan.board ? `${plan.board.label}（${plan.board.about}）` : "雑談"}
 - スレの型：${plan.kind ?? "おまかせ"}
@@ -251,6 +252,7 @@ export function buildContinuePrompt(
   count: number,
   mood: ThreadMood,
   boardLabel = "雑談",
+  idleMinutes?: number, // 掘り起こしのとき：このスレッドが何分止まっていたか
 ): string {
   const start = Math.max(0, posts.length - CONTEXT_POSTS);
   const recent = posts
@@ -267,8 +269,17 @@ ${authorList(residents)}
 ${recent}
 
 このスレッドの続きとして、${posts.length + 1}番から${posts.length + count}番までのレスを、ちょうど${count}件書いてください。
-同じ話をくり返さず、少しずつ話題を広げたり脱線したりする。きれいにまとめたり、締めのあいさつで終わらせたりしない（スレはまだ続く）。>>で返すときは、${posts.length + count}番より前の番号だけにする。
-雰囲気：${POPULARITY_MOOD[mood]}`;
+同じ話をくり返さず、少しずつ話題を広げたり脱線したりする。常連（【常連】の人）は多めに書き込み、常連どうしでも絡む。きれいにまとめたり、締めのあいさつで終わらせたりしない（スレはまだ続く）。>>で返すときは、${posts.length + count}番より前の番号だけにする。
+雰囲気：${POPULARITY_MOOD[mood]}${idleMinutes === undefined ? "" : `
+このスレッドは${formatIdle(idleMinutes)}ぶりの書き込み（しばらく止まっていたのを、だれかが掘り起こした）。
+最初のレスは久しぶりに来た人にする（「まだあったのかこのスレ」「懐かしいスレ見つけた」のような反応、前の話の続き、新しいネタの投下など。毎回同じ言い方にしない）。そのあと何人かが反応する。`}`;
+}
+
+/** 止まっていた時間を、人が言うような言い方にする（例：45分、3時間、2日） */
+function formatIdle(minutes: number): string {
+  if (minutes < 60) return `${Math.max(1, Math.round(minutes))}分`;
+  if (minutes < 60 * 24) return `${Math.round(minutes / 60)}時間`;
+  return `${Math.round(minutes / 60 / 24)}日`;
 }
 
 /** 続きのレスを返してもらう JSON の形 */

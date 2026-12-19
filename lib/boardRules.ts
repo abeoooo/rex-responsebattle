@@ -7,6 +7,9 @@
 //   ・スレッドごとに「人気度」（過疎・ふつう・人気・祭り）があり、それでレスの数と書き込みの速さが変わる
 //     人気のスレッドは、最初に作ったレスを出し切りそうになったら、続きを AI に作ってもらって足していく
 //   ・今まで遊んだ人の分身（常連。lib/regularRules.ts）が多く来ているスレッドほど、盛り上がりやすい
+//   ・止まった古いスレッドも、ときどきだれかが書き込んで、一覧の上に戻ってくる（掘り起こし。pickRevival）
+//   ・一覧（現行スレ）は、最後に書き込まれた順の上位 BOARD_LIMIT 個。そこから外れたスレッドは「過去ログ」として、ページに分けて読める
+//   ・一覧の並べ方（更新順・新スレ順・勢い順・レス数順）と「勢い」（1日あたりのレスの数）も、ここで計算する
 // 画面（app/thread/page.tsx）と API（app/api/thread/route.ts）の両方から使う。
 // データベースや画面に頼らないので、単体テスト（tests/boardRules.test.ts）もできる。
 
@@ -20,6 +23,9 @@ export type SharedThread = ThreadData & { createdAt: number };
  * regulars は、常連として掲示板に来ることのある分身の数（今まで遊んだ人の数）
  */
 export type BoardStats = { threads: number; posts: number; byBoard: Record<string, number>; regulars?: number };
+
+/** 過去ログ（GET /api/thread?archive=ページ）が返すもの。total は過去ログ全体の数、pages は全部で何ページか */
+export type ArchiveResponse = { now: number; threads: SharedThread[]; total: number; page: number; pages: number };
 
 /**
  * API（GET /api/thread）が返すもの。now はサーバーの時刻（画面の時計がずれていても、そろえられるように）。
@@ -98,12 +104,24 @@ export const MAX_AI_CALLS_PER_DAY = 400;
 /** 前の作り（人気度の無いころ）のスレッドで使う、レスとレスのあいだの時間（ミリ秒） */
 export const POST_GAP_MIN = 2500;
 export const POST_GAP_MAX = 6000;
-/** 前のスレッドが立ってから、次のスレッドを立てるまでの時間（ミリ秒）。15秒に1回 */
-export const NEW_THREAD_INTERVAL = 15_000;
+/** 前のスレッドが立ってから、次のスレッドを立てるまでの時間（ミリ秒）。1分に1回（古いスレッドの掘り起こしのほうを多くして、本物の掲示板に近づける） */
+export const NEW_THREAD_INTERVAL = 60_000;
 /** 1日（24時間）に立てるスレッドの上限（AI を呼ぶとお金がかかるので） */
 export const MAX_THREADS_PER_DAY = 200;
-/** 画面に出すスレッドの数（新しいほうから） */
+/** 一覧（現行スレ）に出すスレッドの数（最後に書き込まれた順） */
 export const BOARD_LIMIT = 50;
+/** 過去ログの1ページに出すスレッドの数 */
+export const ARCHIVE_PAGE_SIZE = 50;
+/** 1つのスレッドに付けられるレスの上限（5ちゃんねると同じ1000。ここまで来たら、もう書き込まない） */
+export const FULL_POSTS = 1000;
+
+/** 掘り起こし（止まった古いスレッドに、また書き込みが付く）は、この間隔（ミリ秒）に1回まで */
+export const REVIVE_INTERVAL = 45_000;
+/** 最後の書き込みから、これ以上（ミリ秒）止まっているスレッドだけを掘り起こす */
+export const REVIVE_MIN_IDLE = 10 * 60_000;
+/** 掘り起こしのときに付くレスの数の範囲 */
+export const REVIVE_MIN_POSTS = 2;
+export const REVIVE_MAX_POSTS = 6;
 /** AI がスレッドを作っている最中の目印を、何ミリ秒で切れることにするか（作るのに失敗して目印が残っても、これで外れる） */
 export const GENERATING_TIMEOUT = 90_000;
 export const DAY = 24 * 60 * 60 * 1000;
@@ -236,4 +254,72 @@ export function shouldCreateThread(newestCreatedAt: number | null, createdToday:
  */
 export function seedThreads(threads: ThreadData[], now: number): SharedThread[] {
   return threads.map((t, i) => ({ ...t, id: `seed-${t.id}`, createdAt: now + i * 8000 }));
+}
+
+// ===== 掘り起こし・一覧の並べ方・勢い =====
+
+/** スレッドの最後のレスが見える時刻（レスが無ければ、スレッドが立った時刻）。まだ先のレスがあれば、未来の時刻になる */
+export function lastAt(thread: Pick<SharedThread, "id" | "createdAt" | "posts">): number {
+  return revealTimes(thread).at(-1) ?? thread.createdAt;
+}
+
+/**
+ * 掘り起こされやすさ。レスが多かった（人気だった）スレッドほど、常連が多いスレッドほど、掘り起こされやすい
+ * （本物の掲示板でも、伸びたスレッドほど、あとから人が戻ってくる）
+ */
+export function reviveWeight(thread: Pick<SharedThread, "posts" | "regulars">): number {
+  return 1 + Math.min(thread.posts.length, 200) / 20 + (thread.regulars?.length ?? 0);
+}
+
+/**
+ * 掘り起こすスレッドを1つ選ぶ（候補の中から、掘り起こされやすさに合わせてランダムに）。
+ * 最後の書き込みから REVIVE_MIN_IDLE たっていないもの・レスが上限まで埋まったものは選ばない。候補が無ければ null
+ */
+export function pickRevival(candidates: SharedThread[], now: number, random: () => number = Math.random): SharedThread | null {
+  const ok = candidates.filter((t) => t.posts.length > 0 && t.posts.length < FULL_POSTS && now - lastAt(t) >= REVIVE_MIN_IDLE);
+  const total = ok.reduce((sum, t) => sum + reviveWeight(t), 0);
+  let r = random() * total;
+  for (const t of ok) {
+    r -= reviveWeight(t);
+    if (r < 0) return t;
+  }
+  return ok.at(-1) ?? null;
+}
+
+/** 掘り起こしのときに付けるレスの数（REVIVE_MIN_POSTS〜REVIVE_MAX_POSTS。上限を超えないように） */
+export function reviveBatchSize(thread: Pick<SharedThread, "posts">, random: () => number = Math.random): number {
+  const n = REVIVE_MIN_POSTS + Math.floor(random() * (REVIVE_MAX_POSTS - REVIVE_MIN_POSTS + 1));
+  return Math.max(0, Math.min(n, FULL_POSTS - thread.posts.length));
+}
+
+/**
+ * 勢い：1日あたりに付くレスの数（見えているレスの数 ÷ 立ってからの日数）。
+ * 立ったばかりのスレッドが大きくなりすぎないように、立ってからの時間は1時間より短く数えない
+ */
+export function momentumOf(shownCount: number, createdAt: number, now: number): number {
+  const days = Math.max(now - createdAt, 60 * 60_000) / DAY;
+  return Math.round(shownCount / days);
+}
+
+/** 一覧の並べ方。updated = 更新順、created = 新スレ順、momentum = 勢い順、posts = レス数順 */
+export type SortKey = "updated" | "created" | "momentum" | "posts";
+export const SORTS: { key: SortKey; label: string }[] = [
+  { key: "updated", label: "更新順" },
+  { key: "created", label: "新スレ順" },
+  { key: "momentum", label: "勢い順" },
+  { key: "posts", label: "レス数順" },
+];
+
+/** 並べ方に合わせて並べかえる（もとの配列は変えない。同じなら、最後に書き込まれたほうを上に） */
+export function sortThreads<T extends { createdAt: number; updatedAt: number; momentum: number; shown: unknown[] }>(
+  threads: T[],
+  sort: SortKey,
+): T[] {
+  const key: Record<SortKey, (t: T) => number> = {
+    updated: (t) => t.updatedAt,
+    created: (t) => t.createdAt,
+    momentum: (t) => t.momentum,
+    posts: (t) => t.shown.length,
+  };
+  return [...threads].sort((a, b) => key[sort](b) - key[sort](a) || b.updatedAt - a.updatedAt);
 }

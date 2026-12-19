@@ -9,7 +9,9 @@ import { popularityOf, popularityWeights, type Popularity } from "../lib/boardRu
 import {
   MAX_REGULAR_NAME_LENGTH,
   MAX_REGULARS,
+  REGULAR_STARTER_RATE,
   pickRegulars,
+  pickStarter,
   regularCountFor,
   regularId,
   regularNote,
@@ -54,13 +56,24 @@ function fixedRandom(seed = 1): () => number {
   };
 }
 
-test("遊んだ人が増えるほど、1つのスレッドに来る常連が増える（上限あり）", () => {
+test("候補がいれば、1つのスレッドにできるだけ多く（上限 MAX_REGULARS 人）来る", () => {
   assert.equal(regularCountFor(0), 0);
   assert.equal(regularCountFor(1), 1);
-  assert.equal(regularCountFor(3), 2);
-  assert.equal(regularCountFor(4), 3);
-  assert.equal(regularCountFor(9), MAX_REGULARS);
+  assert.equal(regularCountFor(3), 3);
+  assert.equal(regularCountFor(4), MAX_REGULARS);
   assert.equal(regularCountFor(500), MAX_REGULARS);
+});
+
+test("スレ主は、常連がいればだいたい6割が常連。常連がいなければ決まった住人", () => {
+  const random = fixedRandom(7);
+  let regular = 0;
+  for (let i = 0; i < 2000; i++) {
+    const n = pickStarter(4, 3, random);
+    assert.ok(n >= 0 && n < 7);
+    if (n >= 4) regular++;
+  }
+  assert.ok(Math.abs(regular / 2000 - REGULAR_STARTER_RATE) < 0.05, `常連のスレ主の割合：${regular / 2000}`);
+  for (let i = 0; i < 100; i++) assert.ok(pickStarter(4, 0, random) < 4);
 });
 
 test("同じ人は1回だけ選ばれ、なるべく別々の部屋の人が選ばれる", () => {

@@ -15,6 +15,9 @@
 //   ログインしている人には、自分の分身に「（あなた）」の印を付ける。ロゴの下に、常連の人数も出す。
 // ※ いちばん上にロゴ入りの帯、一覧の上に板のタブ（押すとその板だけ）と検索欄を出す。
 //   検索すると、タイトルで一覧をしぼりこみ、本文に言葉をふくむレスも「レスの検索結果」として出す。
+// ※ 一覧（現行スレ）は、最後に書き込まれた順の上位50個。並べ方は「更新順・新スレ順・勢い順・レス数順」から選べる。
+//   「勢い」（1日あたりのレスの数）も出す。止まった古いスレッドも、掘り起こされると一覧の上に戻ってくる。
+//   一覧から外れたスレッドは「過去ログ・全スレ一覧」で、50個ずつページをめくって読める（2.5ちゃんねるの過去ログ倉庫と同じ考え方）。
 //   だから、同じ時刻に開いた人には、同じレスが同じ数だけ見える。
 // ※ どの画面からここへ来るか（アプリのどこに置くか）は、あとで決める。
 // ※ 本物の掲示板っぽくするため、広告（data/ads.ts）を出す。YouTube の動画と、会社のサイトへのリンクを交互に出す。
@@ -32,8 +35,22 @@ import { AdCard, LinkAdCard } from "@/components/LinkAd";
 import { VideoAdBanner, VideoAdCard } from "@/components/VideoAd";
 import { AD_EVERY, BANNER_AD, LINK_ADS, VIDEO_ADS, adAt } from "@/data/ads";
 import { MOCK_BOARD, threadResidents, type Resident, type ThreadData } from "@/data/thread";
-import { BOARDS, boardOf, lastPostedAt, revealTimes, type BoardKey, type BoardStats, type SharedThread } from "@/lib/boardRules";
-import { fetchBoard } from "@/lib/threadClient";
+import {
+  ARCHIVE_PAGE_SIZE,
+  BOARDS,
+  SORTS,
+  boardOf,
+  lastPostedAt,
+  momentumOf,
+  revealTimes,
+  sortThreads,
+  type ArchiveResponse,
+  type BoardKey,
+  type BoardStats,
+  type SharedThread,
+  type SortKey,
+} from "@/lib/boardRules";
+import { fetchArchive, fetchBoard } from "@/lib/threadClient";
 import { authorOf } from "@/lib/threadRules";
 
 /** サーバーへ掲示板を読みに行く間隔（ミリ秒） */
@@ -56,7 +73,9 @@ type LiveThread = ThreadData & {
   board: BoardKey; // 板（雑談・恋愛など）
   residents: Resident[]; // このスレッドの住人（決まった住人のあとに常連が続く。自分の分身には isMine が付く）
   shown: ShownPost[];
+  createdAt: number; // スレッドが立った時刻（新スレ順に使う）
   updatedAt: number; // 最後に書き込まれた時刻（一覧の並び順に使う）
+  momentum: number; // 勢い（1日あたりのレスの数）
   isNew: boolean; // この画面を開いたあとに立ったスレッドで、まだ開いていない
 };
 
@@ -78,6 +97,7 @@ function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Se
         residents: threadResidents(t).map((r) => (mine && r.id === mine ? { ...r, isMine: true } : r)),
         shown,
         updatedAt: lastPostedAt(t, now),
+        momentum: momentumOf(shown.length, t.createdAt, now),
         isNew: t.createdAt > openedAt && !seen.has(t.id),
       };
     });
@@ -97,6 +117,10 @@ export default function ThreadPage() {
   const [seen, setSeen] = useState<Set<string>>(() => new Set()); // 開いたことのあるスレッド
   const [openId, setOpenId] = useState<string | null>(null); // 開いているスレッド（null なら一覧）
   const [tab, setTab] = useState<BoardKey | "all">("all"); // 選んでいる板（"all" は総合）
+  const [sort, setSort] = useState<SortKey>("updated"); // 一覧の並べ方
+  const [archivePage, setArchivePage] = useState<number | null>(null); // 見ている過去ログのページ（null なら現行スレの一覧）
+  const [archive, setArchive] = useState<ArchiveResponse | null>(null); // 受け取った過去ログ
+  const [archiveFailed, setArchiveFailed] = useState(false); // 過去ログの読み込みに失敗したか
   const [query, setQuery] = useState(""); // 検索の言葉
   const [bannerClosed, setBannerClosed] = useState(false); // 下の広告を × で閉じたか
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -138,7 +162,28 @@ export default function ThreadPage() {
   }, [offset, loaded]);
 
   const threads = shared && openedAt !== null ? toLive(shared, now, openedAt, seen, mine) : [];
-  const openThread = threads.find((t) => t.id === openId) ?? null;
+  // 過去ログ（読むだけ。一覧に戻ってきたスレッドは、現行スレのほうを使う）
+  const archived = archive && openedAt !== null ? toLive(archive.threads, now, openedAt, seen, mine).map((t) => ({ ...t, isNew: false })) : [];
+  const openThread = threads.find((t) => t.id === openId) ?? archived.find((t) => t.id === openId) ?? null;
+
+  // 過去ログのページを開いたら、そのページを読みに行く（読むだけ。AI は呼ばない）
+  useEffect(() => {
+    if (archivePage === null) return;
+    let stopped = false;
+    fetchArchive(archivePage)
+      .then((data) => {
+        if (stopped) return;
+        setArchive(data);
+        setArchiveFailed(false);
+      })
+      .catch((e) => {
+        console.warn("[thread] 過去ログを読み込めませんでした:", e);
+        if (!stopped) setArchiveFailed(true);
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [archivePage]);
 
   // 見ている人がいま画面のいちばん下あたりにいるか。スクロールするたびに確かめておく
   // （新しいレスが増える前の位置で判断したいので、state ではなく ref に入れる）
@@ -174,6 +219,13 @@ export default function ThreadPage() {
     setOpenId(null);
     window.scrollTo(0, 0);
   };
+  // 過去ログのページへ（null なら現行スレの一覧へ）
+  const goArchive = (page: number | null) => {
+    if (page !== archivePage) setArchive(null); // 前のページの中身を出したままにしない
+    setArchivePage(page);
+    setOpenId(null);
+    window.scrollTo(0, 0);
+  };
 
 
   return (
@@ -187,7 +239,7 @@ export default function ThreadPage() {
           <button
             onClick={() => {
               setTab("all");
-              backToList();
+              goArchive(null);
             }}
             className="flex min-w-0 items-center gap-2.5 text-left"
           >
@@ -239,6 +291,8 @@ export default function ThreadPage() {
               // スレッドごとに広告の始まる位置をずらして、いろいろな広告が出るようにする
               adOffset={1 + threads.indexOf(openThread) * 2}
             />
+          ) : archivePage !== null ? (
+            <ArchiveView archive={archive} threads={archived} failed={archiveFailed} onPage={goArchive} onOpen={open} />
           ) : (
             <BoardView
               boardName={board.name}
@@ -248,6 +302,9 @@ export default function ThreadPage() {
               onTab={setTab}
               query={query}
               onQuery={setQuery}
+              sort={sort}
+              onSort={setSort}
+              onArchive={() => goArchive(1)}
               status={failed ? "failed" : loaded ? "waiting" : "loading"}
               onOpen={open}
             />
@@ -292,9 +349,13 @@ function InlineAd({ slot, mobileOnly = false }: { slot: number; mobileOnly?: boo
   );
 }
 
-/** 最後に書き込まれた時刻（例：13:05:21）。まだ書き込みが無ければ「-」 */
-const formatUpdated = (updatedAt: number) =>
-  updatedAt === 0 ? "-" : new Date(updatedAt).toLocaleTimeString("ja-JP", { hour12: false });
+/** 最後に書き込まれた時刻（例：13:05:21。今日でなければ 12/18 13:05）。まだ書き込みが無ければ「-」 */
+function formatUpdated(updatedAt: number): string {
+  if (updatedAt === 0) return "-";
+  const d = new Date(updatedAt);
+  if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString("ja-JP", { hour12: false });
+  return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString("ja-JP", { hour12: false, hour: "2-digit", minute: "2-digit" })}`;
+}
 
 /** 板の名前の小さな札（一覧の左やスレッドのタイトルの上に出す） */
 function BoardTag({ board }: { board: BoardKey }) {
@@ -337,16 +398,20 @@ function BoardView(props: {
   onTab: (tab: BoardKey | "all") => void;
   query: string;
   onQuery: (query: string) => void;
+  sort: SortKey;
+  onSort: (sort: SortKey) => void;
+  onArchive: () => void; // 「過去ログ・全スレ一覧」を押したとき
   status: "loading" | "failed" | "waiting"; // 読み込み中／読み込みに失敗／次のスレッドを待っている
   onOpen: (id: string) => void;
 }) {
-  const { boardName, threads, stats, tab, onTab, query, onQuery, status, onOpen } = props;
+  const { boardName, threads, stats, tab, onTab, query, onQuery, sort, onSort, onArchive, status, onOpen } = props;
   const [draft, setDraft] = useState(query); // 検索欄に打っている途中の言葉（検索を押したら反映）
   const q = query.trim().toLowerCase();
   const inTab = threads.filter((t) => tab === "all" || t.board === tab);
-  const sorted = inTab
-    .filter((t) => q === "" || t.title.toLowerCase().includes(q))
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+  const sorted = sortThreads(
+    inTab.filter((t) => q === "" || t.title.toLowerCase().includes(q)),
+    sort,
+  );
   // レスの検索結果（新しいレスから）
   const hits =
     q === ""
@@ -436,47 +501,30 @@ function BoardView(props: {
       )}
 
       <section className="space-y-3 border-t border-zinc-400 pt-4">
+        {/* 並べ方（更新順・新スレ順・勢い順・レス数順）と、過去ログへの入口 */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {SORTS.map((s) => (
+              <button
+                key={s.key}
+                onClick={() => onSort(s.key)}
+                className={`border px-2.5 py-1 text-sm font-bold ${
+                  sort === s.key ? "border-red-700 bg-red-700 text-white" : "border-zinc-300 bg-zinc-50 text-zinc-800 hover:bg-white"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <button onClick={onArchive} className="text-sm text-blue-700 underline">
+            過去ログ・全スレ一覧 →
+          </button>
+        </div>
         <p className="text-sm font-bold">
-          {tab === "all" ? "スレッド一覧" : `${BOARDS[tab].label}のスレッド`}（{sorted.length}）
+          ■ {tab === "all" ? "全板" : `${BOARDS[tab].label}板`}の現行スレッド一覧（{SORTS.find((s) => s.key === sort)?.label}・{sorted.length}件）
           {q !== "" && <span className="ml-1 font-normal text-zinc-500">タイトルに「{query.trim()}」</span>}
         </p>
-        {/* PC では表のように、1行に「番号・板・タイトル・スレ主・最終更新」を横に並べる。スマホでは2行に分けて縦に積む */}
-        <div className={`hidden border-b border-zinc-400 pb-1 text-xs text-zinc-500 lg:grid lg:gap-x-4 lg:px-1 ${ROW_COLUMNS}`}>
-          <span>No.</span>
-          <span>板</span>
-          <span>タイトル（レス数）</span>
-          <span>スレ主</span>
-          <span className="text-right">最終更新</span>
-        </div>
-        <ol className="space-y-3 lg:-mt-3 lg:space-y-0">
-          {sorted.map((t, i) => (
-            <li key={t.id} className="transition duration-500 starting:opacity-0 lg:border-b lg:border-zinc-300">
-              <button
-                onClick={() => onOpen(t.id)}
-                className={`w-full space-y-0.5 text-left lg:grid lg:items-baseline lg:gap-x-4 lg:space-y-0 lg:px-1 lg:py-2 lg:hover:bg-white ${ROW_COLUMNS}`}
-              >
-                <span className="hidden text-zinc-600 lg:block">{i + 1}</span>
-                <span className="hidden lg:block">
-                  <BoardTag board={t.board} />
-                </span>
-                <span className="block">
-                  <span className="lg:hidden">{i + 1}: </span>
-                  <span className="text-blue-700 underline">{t.title}</span> ({t.shown.length})
-                  {t.isNew && <span className="ml-1 text-xs font-bold text-red-600">NEW</span>}
-                </span>
-                <span className="block truncate text-xs text-zinc-600 lg:text-sm">
-                  <span className="mr-2 lg:hidden">{BOARDS[t.board].label}</span>
-                  <span className="lg:hidden">スレ主：</span>
-                  <span className="text-green-700">{authorOf(t.residents, t.id, t.createdBy).name}</span>
-                  {authorOf(t.residents, t.id, t.createdBy).isMine && <span className="text-red-600">（あなた）</span>}
-                </span>
-                <span className="hidden text-right text-sm text-zinc-600 tabular-nums lg:block">
-                  {formatUpdated(t.updatedAt)}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
+        <ThreadRows threads={sorted} onOpen={onOpen} />
         {sorted.length === 0 && status !== "loading" && <p className="text-sm text-zinc-500">当てはまるスレッドはありません</p>}
       </section>
 
@@ -539,6 +587,116 @@ function ThreadView(props: {
           <p>新しい書き込みはまだありません</p>
         )}
       </div>
+    </>
+  );
+}
+
+/** スレッドの行を並べた表。PC では1行に「番号・板・タイトル・スレ主・最終更新」を横に並べる。スマホでは2行に分けて縦に積む */
+function ThreadRows({ threads, onOpen, startNo = 1, archived = false }: { threads: LiveThread[]; onOpen: (id: string) => void; startNo?: number; archived?: boolean }) {
+  return (
+    <>
+      <div className={`hidden border-b border-zinc-400 pb-1 text-xs text-zinc-500 lg:grid lg:gap-x-4 lg:px-1 ${ROW_COLUMNS}`}>
+        <span>No.</span>
+        <span>板</span>
+        <span>タイトル（レス数）</span>
+        <span>スレ主</span>
+        <span className="text-right">最終更新</span>
+      </div>
+      <ol className="space-y-3 lg:-mt-3 lg:space-y-0">
+        {threads.map((t, i) => {
+          const starter = authorOf(t.residents, t.id, t.createdBy);
+          return (
+            <li key={t.id} className="transition duration-500 starting:opacity-0 lg:border-b lg:border-zinc-300">
+              <button
+                onClick={() => onOpen(t.id)}
+                className={`w-full space-y-0.5 text-left lg:grid lg:items-baseline lg:gap-x-4 lg:space-y-0 lg:px-1 lg:py-2 lg:hover:bg-white ${ROW_COLUMNS}`}
+              >
+                <span className="hidden text-zinc-600 lg:block">{startNo + i}</span>
+                <span className="hidden lg:block">
+                  <BoardTag board={t.board} />
+                </span>
+                <span className="block">
+                  <span className="lg:hidden">{startNo + i}: </span>
+                  {archived && <span className="mr-1 border border-zinc-400 bg-zinc-100 px-1 text-xs text-zinc-600">過去ログ</span>}
+                  <span className="text-blue-700 underline">{t.title}</span> ({t.shown.length})
+                  {t.isNew && <span className="ml-1 text-xs font-bold text-red-600">NEW</span>}
+                  {!archived && t.shown.length >= 5 && (
+                    <span className="ml-1.5 border border-orange-300 bg-orange-50 px-1 text-xs whitespace-nowrap text-orange-700">
+                      勢い {t.momentum.toLocaleString()}/日
+                    </span>
+                  )}
+                </span>
+                <span className="block truncate text-xs text-zinc-600 lg:text-sm">
+                  <span className="mr-2 lg:hidden">{BOARDS[t.board].label}</span>
+                  <span className="lg:hidden">スレ主：</span>
+                  <span className="text-green-700">{starter.name}</span>
+                  {starter.isMine && <span className="text-red-600">（あなた）</span>}
+                  <span className="ml-2 lg:hidden">最終更新：{formatUpdated(t.updatedAt)}</span>
+                </span>
+                <span className="hidden text-right text-sm text-zinc-600 tabular-nums lg:block">{formatUpdated(t.updatedAt)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+
+/** 過去ログ・全スレ一覧。現行スレの一覧から外れたスレッドを、最後に書き込まれた順に50個ずつ出す。ページをめくれる */
+function ArchiveView(props: {
+  archive: ArchiveResponse | null;
+  threads: LiveThread[];
+  failed: boolean;
+  onPage: (page: number | null) => void;
+  onOpen: (id: string) => void;
+}) {
+  const { archive, threads, failed, onPage, onOpen } = props;
+  const pager = archive && (
+    <div className="flex items-center justify-between gap-2 border-t border-zinc-300 pt-3 text-sm">
+      <button
+        onClick={() => onPage(archive.page - 1)}
+        disabled={archive.page <= 1}
+        className="border border-zinc-400 bg-white px-3 py-1.5 font-bold disabled:invisible"
+      >
+        ← 前のページ
+      </button>
+      <span className="text-zinc-600 tabular-nums">
+        ページ {archive.page} / {archive.pages}
+      </span>
+      <button
+        onClick={() => onPage(archive.page + 1)}
+        disabled={archive.page >= archive.pages}
+        className="border border-zinc-400 bg-white px-3 py-1.5 font-bold disabled:invisible"
+      >
+        次のページ →
+      </button>
+    </div>
+  );
+  return (
+    <>
+      <div className="space-y-2">
+        <h1 className="text-xl leading-snug font-bold text-red-600">過去ログ倉庫</h1>
+        <p className="text-sm">
+          <button onClick={() => onPage(null)} className="text-blue-700 underline">
+            ← 現行スレ一覧へ戻る
+          </button>
+          <span className="ml-2 text-zinc-600">一覧から落ちたスレッドも、ここで読めます。掘り起こされると一覧に戻ります。</span>
+        </p>
+      </div>
+
+      <InlineAd slot={0} mobileOnly />
+
+      <section className="space-y-3 border-t border-zinc-400 pt-4">
+        <p className="text-sm font-bold">
+          ■ 過去ログ（{archive ? `${archive.total.toLocaleString()}件・${archive.page} / ${archive.pages} ページ` : "読み込み中"}）
+        </p>
+        {archive && <ThreadRows threads={threads} onOpen={onOpen} startNo={(archive.page - 1) * ARCHIVE_PAGE_SIZE + 1} archived />}
+        {archive && threads.length === 0 && <p className="text-sm text-zinc-500">過去ログはまだありません</p>}
+        {!archive && !failed && <p className="animate-pulse text-sm text-zinc-500">過去ログを読み込んでいます…</p>}
+        {failed && <p className="text-sm text-zinc-500">過去ログを読み込めませんでした。少しあとで、もう一度開いてください</p>}
+        {pager}
+      </section>
     </>
   );
 }
