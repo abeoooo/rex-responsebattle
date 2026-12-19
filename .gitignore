@@ -36,9 +36,15 @@ yarn-error.log*
 # vercel
 .vercel
 
+# cloudflare（ビルド結果・手元の実行用ファイル・手元の環境変数）
+/.open-next/
+/.wrangler/
+.dev.vars*
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
 
 # .env.example はリポジトリに含める
 !.env.example
+!.dev.vars.example

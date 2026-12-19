@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Cloudflare 用のビルド結果（自動で作られるファイル）
+    ".open-next/**",
+    ".wrangler/**",
   ]),
 ]);
 
