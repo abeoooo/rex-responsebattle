@@ -21,7 +21,7 @@ export default function HpBar({ name, hp, color }: Props) {
           {hp} / {MAX_HP}
         </span>
       </div>
-      <div className="h-4 w-full overflow-hidden rounded-full bg-zinc-200">
+      <div className="h-4 w-full overflow-hidden rounded-full bg-zinc-800">
         <div className={`h-full ${barColor} transition-all duration-700`} style={{ width: `${percent}%` }} />
       </div>
     </div>

@@ -1,5 +1,8 @@
 // このファイルは何をするか：
-// 勝敗表示画面（/winner）。バトル結果から勝者と残りHPを表示する。
+// 勝敗表示画面（/winner）。バトル画面と同じ黒背景で、SNSの投稿スレッド風に結果を見せる。
+// 1. 勝者の「決め台詞」（相手のHPを0にした発言）を投稿のように大きく表示
+// 2. その投稿への返信として、審判の勝利宣言を表示
+// 3. 2人の残りHP・与えたダメージ・発言数を並べる
 // 「もう一回」でトップ画面へ戻る。
 
 "use client";
@@ -9,7 +12,30 @@ import { useRouter } from "next/navigation";
 import Button from "@/components/Button";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
-import { hpTimeline } from "@/lib/battle";
+import { MAX_HP, hpTimeline } from "@/lib/battle";
+import type { PlayerIndex, Turn } from "@/types";
+
+const ICON_COLOR = ["bg-rose-500", "bg-sky-500"] as const; // プレイヤー1 = 赤、プレイヤー2 = 青
+const BAR_COLOR = ["bg-rose-500", "bg-sky-500"] as const;
+
+/** 丸いアイコン（名前の1文字目） */
+function Icon({ name, player, size = "h-12 w-12 text-xl" }: { name: string; player: PlayerIndex; size?: string }) {
+  return (
+    <div className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${size} ${ICON_COLOR[player]}`}>
+      {name.slice(0, 1)}
+    </div>
+  );
+}
+
+/** プレイヤーごとの合計（与えたダメージ・面白さの合計・発言数） */
+function totals(turns: Turn[], player: PlayerIndex) {
+  const mine = turns.filter((t) => t.speaker === player);
+  return {
+    damage: mine.reduce((sum, t) => sum + t.damage, 0),
+    fun: mine.reduce((sum, t) => sum + t.scores.fun, 0),
+    count: mine.length,
+  };
+}
 
 export default function WinnerPage() {
   const router = useRouter();
@@ -21,9 +47,12 @@ export default function WinnerPage() {
 
   if (!battle) return null;
 
-  const finalHp = hpTimeline(battle.turns).at(-1) ?? [0, 0];
+  const { avatars, turns } = battle;
+  const finalHp = hpTimeline(turns).at(-1) ?? [MAX_HP, MAX_HP];
   const isDraw = battle.winner === "draw";
-  const winner = isDraw ? null : battle.avatars[battle.winner as 0 | 1];
+  const winnerIndex = isDraw ? null : (battle.winner as PlayerIndex);
+  const winner = winnerIndex === null ? null : avatars[winnerIndex];
+  const lastTurn = turns.at(-1); // 決着がついた発言 = 勝者の決め台詞
 
   const again = () => {
     reset();
@@ -31,23 +60,89 @@ export default function WinnerPage() {
   };
 
   return (
-    <Screen>
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-        <p className="text-6xl">{isDraw ? "🤝" : "🏆"}</p>
-        {winner ? (
-          <>
-            <p className="text-zinc-500">WINNER</p>
-            <h1 className="text-3xl font-black">{winner.name}</h1>
-            <p className="font-bold text-zinc-600">{winner.type}</p>
-          </>
-        ) : (
-          <h1 className="text-3xl font-black">引き分け！</h1>
-        )}
-        <p className="text-sm text-zinc-500">
-          残りHP　{battle.avatars[0].name}：{finalHp[0]} ／ {battle.avatars[1].name}：{finalHp[1]}
-        </p>
-      </div>
-      <Button onClick={again}>もう一回</Button>
-    </Screen>
+    <div className="min-h-dvh bg-black text-white">
+      <Screen>
+        <p className="border-b border-zinc-800 pb-3 text-lg font-black">🏆 決着</p>
+
+        <div className="flex flex-1 flex-col">
+          {winner && winnerIndex !== null && lastTurn ? (
+            <>
+              {/* 勝者の投稿：決め台詞 */}
+              <article className="flex gap-3">
+                <div className="flex flex-col items-center">
+                  <Icon name={winner.name} player={winnerIndex} />
+                  <div className="mt-1 w-0.5 flex-1 bg-zinc-700" />
+                </div>
+                <div className="min-w-0 flex-1 pb-6">
+                  <p className="truncate">
+                    <span className="font-bold">{winner.name}</span>
+                    <span className="ml-1 text-sm text-zinc-500">{winner.type}</span>
+                  </p>
+                  <p className="text-xs font-bold text-amber-400">👑 WINNER</p>
+                  <p className="mt-2 text-xl font-bold leading-snug">{lastTurn.text}</p>
+                  <p className="mt-2 text-xs text-zinc-500">決め台詞 · {turns.length}発言目でKO</p>
+                </div>
+              </article>
+
+              {/* 審判の返信：勝利宣言 */}
+              <article className="flex gap-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-zinc-700 text-2xl">
+                  👨‍⚖️
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold">審判</p>
+                  <p className="text-xs text-zinc-500">
+                    返信先: <span className="text-sky-400">@{winner.name}</span>
+                  </p>
+                  <p className="mt-1 text-[15px] leading-relaxed text-zinc-100">
+                    勝者は{winner.name}！{lastTurn.comment}
+                  </p>
+                </div>
+              </article>
+            </>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+              <p className="text-6xl">🤝</p>
+              <h1 className="text-3xl font-black">引き分け！</h1>
+            </div>
+          )}
+        </div>
+
+        {/* 2人の成績 */}
+        <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800 p-4">
+          {([0, 1] as const).map((p) => {
+            const t = totals(turns, p);
+            return (
+              <div key={p} className="flex items-center gap-3">
+                <Icon name={avatars[p].name} player={p} size="h-9 w-9 text-base" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex justify-between text-sm">
+                    <span className="truncate font-bold">
+                      {avatars[p].name}
+                      {p === winnerIndex && " 👑"}
+                    </span>
+                    <span className="text-zinc-400">
+                      HP {finalHp[p]} / {MAX_HP}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+                    <div className={`h-full ${BAR_COLOR[p]}`} style={{ width: `${(finalHp[p] / MAX_HP) * 100}%` }} />
+                  </div>
+                  <div className="mt-1 flex gap-4 text-xs text-zinc-500">
+                    <span>💬 {t.count}</span>
+                    <span className="text-rose-400">💥 {t.damage}</span>
+                    <span>❤️ {t.fun}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <Button variant="secondary" onClick={again}>
+          もう一回
+        </Button>
+      </Screen>
+    </div>
   );
 }
