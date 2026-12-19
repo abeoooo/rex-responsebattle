@@ -7,6 +7,7 @@
 "use client";
 
 import PostActions from "@/components/PostActions";
+import { PostMenuButton } from "@/components/PostMenu";
 import { useInteractions } from "@/components/PostInteractions";
 import UserIcon from "@/components/UserIcon";
 import { PLAYER_BG, type PlayerColor } from "@/lib/players";
@@ -46,7 +47,7 @@ export default function FocusPost({ name, handle, color, replyTo, text, timeLabe
           <p className="truncate text-[15px] font-bold text-[#e7e9ea]">{name}</p>
           <p className="truncate text-[15px] text-[#71767b]">{handle}</p>
         </div>
-        <span className="shrink-0 text-[#71767b]">⋯</span>
+        <PostMenuButton meta={postId ? { postId, name, handle, icon: name.slice(0, 1), text, time: timeLabel } : undefined} />
       </div>
 
       {replyTo && (
