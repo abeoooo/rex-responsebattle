@@ -6,6 +6,7 @@
 
 "use client";
 
+import { grown, type PostCounts } from "@/components/likes";
 import PostActions from "@/components/PostActions";
 import { PostMenuButton } from "@/components/PostMenu";
 import { useInteractions } from "@/components/PostInteractions";
@@ -25,15 +26,13 @@ type Props = {
   replies: number; // 返信の数
   onProfile?: () => void; // アイコン・名前を押したときの動き（プロフィールを開く）
   postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
-  fullLikes?: number; // 伸びきったときのいいね数（components/likes.ts で計算。省略すると 点数の合計×13）
+  counts?: PostCounts; // 伸びきったときのいいね・リポスト・表示回数（components/likes.ts で計算。省略すると点数から作る）
   growth?: number; // 投稿してからの伸び具合（0〜1）。いいね・リポスト・表示回数がこの割合まで増える
 };
 
-export default function FocusPost({ name, handle, color, replyTo, text, timeLabel, damage, total, replies, onProfile, postId, fullLikes, growth = 1 }: Props) {
+export default function FocusPost({ name, handle, color, replyTo, text, timeLabel, damage, total, replies, onProfile, postId, counts, growth = 1 }: Props) {
   const iconColor = PLAYER_BG[color];
-  const likes = Math.round((fullLikes ?? total * 13) * growth);
-  const views = Math.round((total * 211 + 40) * growth);
-  const reposts = Math.round(damage * growth);
+  const { likes, reposts, views } = grown(counts ?? { likes: total * 13, reposts: damage, views: total * 211 + 40 }, growth);
   // 自分がいいね・リポストしていたら、上の「件のいいね」なども1つ増やして出す
   const ctx = useInteractions();
   const myLike = ctx && postId && ctx.liked(postId) ? 1 : 0;

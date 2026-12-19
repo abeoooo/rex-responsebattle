@@ -103,6 +103,8 @@ const EN: Record<string, string> = {
   "このコンテンツは不適切だ": "This content is inappropriate",
   "このコンテンツに興味はない": "Not interested in this content",
   "不適切だと伝えました（ありがとうございます）": "Marked as inappropriate (thank you)",
+  投票する: "Vote",
+  投票へ: "Go to vote",
   "興味がないと伝えました（ありがとうございます）": "Marked as not interested (thank you)",
 };
 

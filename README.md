@@ -44,7 +44,7 @@ cp .env.example .env.local
 Copy-Item .env.example .env.local
 ```
 - **UIを作るだけなら `USE_MOCK=true` のままでOK**（APIキーは不要。ダミーのレスバが返ってきます）
-- 本物のAIを使うときは `USE_MOCK=false` にして、`GEMINI_API_KEY` にAPIキーを書きます（キーは経験者からもらう）
+- 本物のAIを使うときは `USE_MOCK=false` にして、`ANTHROPIC_API_KEY` に Claude のAPIキーを書きます（キーは経験者からもらう）
 - ⚠️ `.env.local` は **絶対に Git に上げない**（`.gitignore` 済みです）
 
 ### ⑥ 開発サーバーを起動
@@ -70,7 +70,14 @@ npm run dev
 PC    ：/host 待機画面（QR と、みんなの診断結果） → 開始ボタン → /battle
 スマホ：QR を読む → /join?room=部屋コード →（Discord でログイン）→ / トップ → 診断 → 分身を部屋に送る
 スマホ（Discord のボタンから入るとき）：QR を読む → Discord のチャンネル → 「診断を始める」ボタン → / トップ → 診断 → 分身を部屋に送る
+観客  ：「見るだけの人」用の QR（待機画面の小さい QR・バトル中の PC の右の列・投票中の PC）を読む → /watch 待ち画面 → /battle → /winner で投票
+        （参加用の QR でも、満員・もう始まっている・「見るだけにする」を押したときは /watch へ進む）
+レスバのあと：スレッドのいちばん下に投票の欄が出る（読み返しながら投票できる。PC は票の数・残り時間・「今すぐ結果発表」）→ 締め切ったら全員が自動で /winner の結果へ
 ```
+
+- 勝敗は、みんなの票で決める（同票なら残りHP、0票ならAIの採点＝残りHP）。レスバ中のHPと審判コメントは、今までどおり AI の採点。ルールは `lib/vote.ts`
+- 投票は、最後の発言から60秒で自動で締め切る。PC の「今すぐ結果発表」で早く締め切れる。自分の分身には投票できない
+- 部屋を使わずに遊んだとき（1台のスマホ・見本のバトル）は、投票なしで残りHPで決める
 
 - 待機画面とスマホの画面は、レスバだとばれないように「MBTI 風の性格診断」に見せている（バトルが始まるまで内緒）。画面の文言に「分身」「レスバ」「バトル」などを入れない
 - Discord ログインは、設定（`DISCORD_CLIENT_ID` と `DISCORD_CLIENT_SECRET`）があるときだけ動く。ないときはログインなしで今まで通り遊べるので、画面の開発には要らない（くわしくは [docs/discord-login.md](docs/discord-login.md)）
@@ -99,6 +106,10 @@ PC    ：/host 待機画面（QR と、みんなの診断結果） → 開始ボ
 | `lib/roomStore.ts` / `lib/roomRules.ts` | 部屋の保存（データベース）と、部屋のルール（人数など） | 経験者 |
 | `lib/roomClient.ts` | 画面から部屋を使うための関数 | 経験者 |
 | `lib/sharedBattle.ts` | PC が作ったレスバを、スマホにも見せるときのチェック | 経験者 |
+| `lib/vote.ts` / `app/api/rooms/[code]/vote/` | レスバのあとの投票（締め切り・票から勝者を決める）と、その API | 経験者 |
+| `app/watch/page.tsx` | 観客（見るだけの人）の待ち画面 | 経験者 |
+| `components/QrCode.tsx` | URL を QR コードにして出す部品 | 経験者 |
+| `components/VotePanel.tsx` | 投票の欄（バトル画面のスレッドの下と、勝敗画面で使う） | 経験者 |
 | `app/api/auth/` / `lib/authServer.ts` / `lib/authRules.ts` | Discord ログイン（名前とアイコンをもらう） | 経験者 |
 | `lib/authClient.ts` | 画面からログイン中の人（名前・アイコン）を調べる関数 | 経験者 |
 | `lib/profileHints.ts` / `lib/profileStore.ts` / `lib/profileServer.ts` | Discord のプロフィールから集める、性格を推測する材料 | 経験者 |
@@ -152,13 +163,13 @@ Battle  // { avatars, turns: Turn[], winner: 0 | 1 | "draw" }
 ```
 
 - LLM を **1回だけ** 呼び、3往復（6発言）＋審判の採点をまとめてJSONで生成
-- JSONが壊れていたら **1回だけリトライ**
+- 失敗したら **少し待って最大2回やり直す**
 - ダメージは `lib/battle.ts` で計算：`審判の点数合計 × 攻撃側の倍率 ÷ 防御側のメンタル係数`
 - `USE_MOCK=true` なら LLM を呼ばず `lib/mock.ts` を返す
 - Discord でログインした人には「人物メモ」（`avatar.persona`）が付いていることがあり、そのときは指示文に「本人らしさ」として入る（くわしくは `docs/discord-login.md`）
-- モデルは `gemini-3.5-flash-lite`（環境変数 `GEMINI_MODEL` で変更可）。ライブラリは使わず `fetch` で REST API を直接呼ぶ
-- JSON で返させる設定（`responseMimeType`）にしている。安全フィルタで止められたり返事が空だったりしたときも1回リトライ
-- 無料枠には回数制限がある（https://aistudio.google.com/rate-limit で確認）。また無料枠では、送った内容が Google の改善に使われることがある
+- モデルは Claude Haiku 5.5（`claude-haiku-5-5`。環境変数 `BATTLE_MODEL` で変更可）。Anthropic の SDK（`@anthropic-ai/sdk`）で呼ぶ
+- 返事の JSON の形（JSON スキーマ）を指定しているので、形の崩れた返事は来ない。AI が断った・混雑していた・返事が空だったときは、少し待って最大2回やり直す
+- お金：1回のレスバ（台本＋要約）で AI を2回呼ぶ。Haiku 5.5 なので1回あたり1円もかからないくらい
 
 ## 6. デプロイ（Cloudflare）
 

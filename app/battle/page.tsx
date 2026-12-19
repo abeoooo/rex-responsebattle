@@ -3,12 +3,19 @@
 // 画面は押して行き来する（ページは変わらず、この中で切り替える）：
 //   1. ホーム（タイムライン）… おすすめ／フォロー中。レスバの最初のつぶやきが流れてくる。関係ない投稿や広告も混ざる
 //      おすすめには、ほかの人たちの今までのレスバ（/api/battles）も流れる。押すと、そのレスバの言い合いが全部読める
-//   2. スレッド … タイムラインのレスバを押すと開く。ここを開いてから、レスが少しずつ増えていく
+//   2. スレッド … 最初のつぶやきをポストすると、そのまま開く（タイムラインのレスバを押しても開く）。
+//      レスバが届いてから、レスが少しずつ増えていく（届くまでは「返事を考えています」を出す）
 //   3. 投稿の詳細 … スレッドの発言を押すと開く。その発言への返信（次の発言・審判・観客のコメント）が見られる
 //   下のナビゲーションからは、見つける（トレンド入り）・通知・メッセージ（components/SnsPanels.tsx）、
 //   プロフィール（components/ProfilePanel.tsx）も開ける。投稿のアイコンや名前を押しても、その人のプロフィールが開く
+//   「掲示板」だけはページごと /thread へ移る。掲示板の「← タイムラインに戻る」で帰ってくると、出ていく前の画面・レスの進み具合に戻る
 // 発言のいいね・リポスト・表示回数は、投稿した瞬間は0で、そこから不規則な間隔でまとめて増えていく（1 → 3 → 7 のように）。
 // 全部終わったら、右下の「結果を見る」で勝敗画面（/winner）へ進む。
+// PC の待機画面から始めたレスバ（部屋のレスバ）は、終わったあと投票で勝者を決める（components/VotePanel.tsx）。
+// 投票の欄は、スレッドのいちばん下（コミュニティーノートの下）に出すので、上の発言を読み返しながら投票できる。
+// 右下のボタンは「投票する」になり、押すとスレッドの投票の欄まで移動する。
+// 投票が締め切られたら（時間切れ・PC の「今すぐ結果発表」）、どの端末も自動で勝敗画面（/winner）へ進み、結果を同時に見る。
+// PC で見ているとき（右の列があるとき）は、観客がスマホで見に来られる QR コードを右の列に出す（/watch）。
 // レスバに出るのは2〜4人。3〜4人のときは乱戦で、発言ごとに「言い返した相手」（turn.target）への返信として出す。
 // 「自分」（ホームの左上のアイコン・通知・いいね欄）は、プレイヤー1 として見せる。
 // PC の待機画面から始めたときは、受け取ったレスバを部屋にも送る（lib/sharedBattle.ts）。部屋に参加したスマホは、
@@ -20,14 +27,14 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import CommunityNote from "@/components/CommunityNote";
+import CommunityNote, { SHOW_DELAY_MS as NOTE_DELAY_MS } from "@/components/CommunityNote";
 import { AdPostView, FillerPost, SimplePost } from "@/components/FillerPost";
 import { LeftSidebar, RightSidebar } from "@/components/DesktopSidebars";
 import FocusPost from "@/components/FocusPost";
 import JudgePost from "@/components/JudgePost";
-import { likeCount } from "@/components/likes";
+import { MAX_GROW_MS, growthAt, grown, hitTurns, turnCounts } from "@/components/likes";
 import { InteractionsContext, type Interactions } from "@/components/PostInteractions";
 import ProfilePanel, { type ProfileUser } from "@/components/ProfilePanel";
 import ReplyPost from "@/components/ReplyPost";
@@ -35,6 +42,7 @@ import SearchPanel, { type SearchUser } from "@/components/SearchPanel";
 import { DmPanel, ExplorePanel, MessagesPanel, NotificationsPanel, type BattleNotification, type NotificationActor } from "@/components/SnsPanels";
 import Screen from "@/components/Screen";
 import UserIcon from "@/components/UserIcon";
+import { VotePanel, useRoomVote } from "@/components/VotePanel";
 import {
   AD_POSTS,
   COMMON_PAST_POSTS,
@@ -67,12 +75,32 @@ import { agoLabel, isSameBattle, type PastBattle } from "@/lib/pastBattles";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const WATCH_POLL_MS = 1000; // スマホが、PC がスレッドを開いたかを見に行く間隔
+
+/** useSyncExternalStore 用。sessionStorage と URL は、この画面を開いているあいだは変わらないので、見張らなくてよい */
+const noSubscribe = () => () => {};
+/** 投票する部屋のコード。スマホは見ている部屋、PC は待機画面から始めた部屋（見本のバトルは部屋を使わないので null） */
+const voteRoomCode = () => getWatchRoomCode() ?? (new URLSearchParams(window.location.search).has("demo") ? null : getBattleRoomCode());
+/** PC のときだけ、観客がスマホで見に来る入口（/watch）の URL */
+const watchUrlForPc = () => {
+  const code = getWatchRoomCode() ? null : voteRoomCode();
+  return code ? `${window.location.origin}/watch?room=${code}` : null;
+};
 /** いまの時刻。画面を押したときの処理（go）から使う（描画中には呼ばない） */
 const clockNow = () => Date.now();
 const HANDLES = PLAYER_HANDLES; // 分身の @ID（プレイヤー1〜4。lib/players.ts）
 const SPECTATORS_PER_POST = 3; // 投稿の詳細に出す観客のコメントの数
-const GROW_MS = 12000; // 投稿してから、いいね等が伸びきるまでの時間
+const GROW_MS = MAX_GROW_MS; // 投稿してから、いいね等が伸びきるまでの時間（伸び方は components/likes.ts）
+const JUDGE_REPLY_MS = 3000; // 投稿してから、審判の返信が付くまでの時間
 const TICK_MS = 400; // いいね等の数字を更新する間隔
+/**
+ * 関係ない投稿の時刻。ふだんは FILLER_TIMES の順だが、いいねが多い投稿は、その数が付くくらい前の時刻にする
+ * （「2分前」に1,000いいね、のような嘘っぽさをなくす。おすすめは時系列ではないので、並びの時刻は前後してよい）
+ */
+const fillerTimeOf = (f: number, likes: number) => {
+  const oldest = (label: string) => FILLER_TIMES.indexOf(label);
+  const min = likes >= 1500 ? oldest("半日前") : likes >= 700 ? oldest("3時間") : likes >= 300 ? oldest("1時間") : likes >= 100 ? oldest("15分") : 0;
+  return FILLER_TIMES[Math.max(f, min)] ?? FILLER_TIMES[FILLER_TIMES.length - 1];
+};
 const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間", "5時間", "6時間", "8時間", "半日前", "昨日", "昨日", "2日前", "3日前"]; // タイムラインの関係ない投稿の時間
 
 // プロフィールを開く人：番号 = レスバに出た人（0〜3）、それ以外は @ID（"@judge" = 審判、ほかは関係ない投稿の人など）
@@ -127,6 +155,24 @@ type View =
   | { name: "dm"; index: number }
   | { name: "profile"; who: Who }
   | { name: "search"; query: string }; // トレンドのワードの検索結果
+// 掲示板へ移る前の状態を置いておく sessionStorage の名前と、その中身
+const RETURN_KEY = "battle-return";
+type ReturnSnapshot = {
+  key: string;
+  view: View;
+  homeTab: HomeTab;
+  startedAt: number | null;
+  threadAt: number | null;
+  shown: number;
+  appearedAt: number[];
+  seenNotifs: number;
+  likedIds: string[];
+  repostedIds: string[];
+  followingIds: string[];
+  bookmarks: PostMeta[];
+  reportedIds: string[];
+  scrollY: number;
+};
 // 下のナビゲーションから開く画面と、その見出し
 const TAB_TITLES: Partial<Record<View["name"], string>> = { explore: "見つける", notifications: "通知", messages: "メッセージ", bookmarks: "ブックマーク" };
 type HomeTab = "recommend" | "following";
@@ -212,7 +258,11 @@ function OpeningComposer({ name, onSubmit }: { name: string; onSubmit: (text: st
 
 export default function BattlePage() {
   const router = useRouter();
-  const { avatars, opening, battle, loaded, setOpening, setBattle } = useGame();
+  const { avatars, opening, battle, myAvatar, loaded, setOpening, setBattle } = useGame();
+  // 部屋のレスバか（終わったら投票）。sessionStorage を読むので、ブラウザで開いてから確かめる（サーバーでは null）
+  const voteRoom = useSyncExternalStore(noSubscribe, voteRoomCode, () => null);
+  const watchUrl = useSyncExternalStore(noSubscribe, watchUrlForPc, () => null);
+  const isWatcher = useSyncExternalStore(noSubscribe, () => getWatchRoomCode() !== null, () => false); // スマホ（PC のレスバを見ている側）か
   const [error, setError] = useState<string | null>(null);
   // ほかの人たちの今までのレスバ（タイムラインに流す）。取れなくても画面は普通に出す
   const [pastFetched, setPastFetched] = useState<{ at: number; list: PastBattle[] }>({ at: 0, list: [] });
@@ -224,6 +274,10 @@ export default function BattlePage() {
   }, []);
   const [shown, setShown] = useState(0); // 表示済みの発言数
   const [view, setView] = useState<View>({ name: "home" }); // いま表示している画面
+  const viewRef = useRef(view); // レスバが届いたときに、いまどの画面を見ているかを知るため（届く処理は前の画面の値を持っている）
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
   const [homeTab, setHomeTab] = useState<HomeTab>("recommend"); // ホームのタブ
   const [startedAt, setStartedAt] = useState<number | null>(null); // バトルを受け取った時刻（投稿時刻の表示用）
   // スレッドが開かれた時刻（この端末の時計）。開くまではレスを増やさず、開いたらここから TURN_INTERVAL_MS ごとに出す。
@@ -263,6 +317,10 @@ export default function BattlePage() {
       if (!res.ok) throw new Error(data.error ?? "エラーが発生しました");
       setStartedAt(Date.now());
       setBattle(data as Battle);
+      // スレッド（か発言の詳細）を見ながら待っていたら、届いたこの時刻からレスを増やし始める
+      // （開いた時刻から数えると、待っていた分のレスが一度にまとめて出てしまうため）
+      const v = viewRef.current.name;
+      if ((v === "thread" || v === "post") && !getWatchRoomCode()) setThreadAt((at) => at ?? clockNow());
       // 部屋のスマホにも同じレスバを見せる（送れなくても、PC の画面はそのまま進める）
       const roomCode = getBattleRoomCode();
       if (roomCode) shareBattleToRoom(roomCode, { opening, battle: data as Battle }).then(setServerOffset, () => {});
@@ -341,6 +399,35 @@ export default function BattlePage() {
     })();
   }, [threadAt, serverOffset]);
 
+  // 部屋のレスバ：最後の発言が出たら、投票の様子を見に行く（スレッドのいちばん下に投票の欄を出す）
+  const allShown = !!battle && battle.turns.length >= ROUNDS * 2 && shown >= battle.turns.length;
+  const { state: vote, refresh: refreshVote } = useRoomVote(allShown, voteRoom, opening);
+  const votingOpen = vote.phase === "open"; // 投票を受け付けている
+  // 投票の欄は、コミュニティーノートが出るのと同じタイミングで、その下に出す（先に出すと、あとから出るノートに押し下げられる）
+  const [noteShown, setNoteShown] = useState(false);
+  useEffect(() => {
+    if (!allShown) return;
+    const timer = setTimeout(() => setNoteShown(true), NOTE_DELAY_MS + 100);
+    return () => clearTimeout(timer);
+  }, [allShown]);
+  const voting = votingOpen && noteShown; // 投票の欄を出している
+  // 締め切られたら、みんなで同時に結果を見るため、自動で勝敗画面へ
+  useEffect(() => {
+    if (vote.phase === "closed") router.push("/winner");
+  }, [vote.phase, router]);
+  // 投票の欄が出たとき、欄が見えるまでスクロールする。
+  //   PC … 会場の画面なので、残り時間と票の数が見えるように、いつも動かす
+  //   スマホ … スレッドの下のほうを見ていた人（流れを追っていた人）だけ。上のほうを読み返している人は、動かさない
+  //            （最後の発言の下にコミュニティーノートがあるので、そのぶん余裕を見る）
+  useEffect(() => {
+    if (!voting || view.name !== "thread") return;
+    if (!isWatcher || window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 900) {
+      document.getElementById("vote")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    // 欄が出た1回だけ（view が変わったときには動かさない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voting]);
+
   // いいね等を伸ばすため、少しずつ時刻を進める（最後の発言が伸びきったら止める）
   const lastAppeared = appearedAt.at(-1);
   const growing = !!battle && (shown < battle.turns.length || lastAppeared === undefined || now - lastAppeared < GROW_MS);
@@ -360,10 +447,81 @@ export default function BattlePage() {
     if (view.name === "thread" && shown > 1) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [view.name, shown]);
 
+  // 掲示板（/thread）から「← タイムラインに戻る」で帰ってきたら、出ていく前の状態（どの画面・何レス目まで・いいね等・スクロール位置）に戻す。
+  // ふつうは Next.js がこの画面を消さずに隠しておく（next.config.ts の cacheComponents）ので、戻ればそのままの状態で出る。
+  // ただ、ほかの画面をいくつも見ると消されることがあるので、念のため出ていくときに sessionStorage にも置いておき、
+  // この画面を新しく作り直したときだけ、それを読んで元に戻す（読んだら消す）
+  const mountedOnce = useRef(false); // この画面を作ってから、すでに1回この処理をしたか（隠して戻ったときは true のまま）
+  const battleKey = battle ? `${opening ?? ""}\n${battle.turns[0]?.text ?? ""}` : null; // どのレスバの状態か（別のレスバには使わない）
+  useEffect(() => {
+    if (!battleKey) return;
+    const raw = sessionStorage.getItem(RETURN_KEY);
+    if (raw) sessionStorage.removeItem(RETURN_KEY);
+    if (mountedOnce.current) return; // 隠しておいた画面に戻ってきただけ。状態は残っているので、何もしない
+    mountedOnce.current = true;
+    if (!raw) return;
+    try {
+      const s = JSON.parse(raw) as ReturnSnapshot;
+      if (s.key !== battleKey) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 保存した状態の復元は、マウントしてバトルが読めたあとにしかできない
+      setView(s.view);
+      setHomeTab(s.homeTab);
+      setStartedAt(s.startedAt);
+      setThreadAt(s.threadAt);
+      if (s.threadAt !== null) announced.current = true; // スマホに送る時刻は、出ていく前に送ってある
+      setShown(s.shown);
+      setAppearedAt(s.appearedAt);
+      setNow(Date.now());
+      setSeenNotifs(s.seenNotifs);
+      setLikedIds(s.likedIds);
+      setRepostedIds(s.repostedIds);
+      setFollowingIds(s.followingIds);
+      setBookmarks(s.bookmarks ?? []);
+      setReportedIds(s.reportedIds);
+      requestAnimationFrame(() => window.scrollTo({ top: s.scrollY }));
+    } catch {
+      // 読めなければ、いつもどおり最初から見せる
+    }
+  }, [battleKey]);
+  /** 掲示板へ移る前に、いまの状態を置いておく（戻ったら上の処理で元に戻す） */
+  const saveForReturn = () => {
+    if (!battleKey) return;
+    const s: ReturnSnapshot = {
+      key: battleKey,
+      view,
+      homeTab,
+      startedAt,
+      threadAt,
+      shown,
+      appearedAt,
+      seenNotifs,
+      likedIds,
+      repostedIds,
+      followingIds,
+      bookmarks,
+      reportedIds,
+      scrollY: window.scrollY,
+    };
+    sessionStorage.setItem(RETURN_KEY, JSON.stringify(s));
+  };
+
+  /** 「結果を見る」「投票する」ボタン。投票中ならスレッドの投票の欄へ、そうでなければ勝敗画面へ */
+  const showResult = () => {
+    if (!votingOpen) {
+      router.push("/winner");
+      return;
+    }
+    if (view.name !== "thread") go({ name: "thread" });
+    // 画面が切り替わってから。欄がまだ出ていなければ（ノートが出る前）、スレッドのいちばん下へ
+    setTimeout(() => (document.getElementById("vote") ?? bottomRef.current)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
+
   /** 画面を切り替えて、いちばん上から見せる */
   const go = (next: View) => {
-    // スレッドを初めて開いたら、そこからレスが増え始める（スマホは自分では決めず、PC が開いた時刻に合わせる）
-    if ((next.name === "thread" || next.name === "post") && threadAt === null && !getWatchRoomCode()) {
+    // スレッドを初めて開いたら、そこからレスが増え始める（スマホは自分では決めず、PC が開いた時刻に合わせる）。
+    // レスバがまだ届いていないときは、届いた時刻から数える（fetchBattle の中）
+    const arrived = !!battle && battle.turns.length >= ROUNDS * 2;
+    if ((next.name === "thread" || next.name === "post") && threadAt === null && arrived && !getWatchRoomCode()) {
       setThreadAt(clockNow());
     }
     // 通知画面を開いた・閉じたときは、そこまでの通知を「見た」ことにする（青い丸が消える）
@@ -396,7 +554,11 @@ export default function BattlePage() {
     const d = new Date(startedAt + i * TURN_INTERVAL_MS);
     return `${d.toLocaleTimeString("ja-JP", { hour: "numeric", minute: "2-digit" })} · ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
   };
-  // 投稿してからの伸び具合（0〜1）。最初は速く、だんだんゆっくり増える。
+  // バズる発言（審判の点数がいちばん高い発言。components/likes.ts）
+  const hits = hitTurns(battle?.turns ?? []);
+  /** その発言の、伸びきったときのいいね・リポスト・表示回数 */
+  const countsOf = (i: number) => turnCounts(turns[i], i, hits.has(i));
+  // 投稿してからの伸び具合（0〜1）。ふつうの発言は最初が速く、だんだんゆっくり。バズる発言は途中から一気に（components/likes.ts）。
   // なめらかに増やさず、2〜3秒のバラバラな間隔で「まとめて」増やす（1 → 3 → 7 のように飛ぶ）
   const growth = (i: number) => {
     const at = appearedAt[i];
@@ -409,8 +571,23 @@ export default function BattlePage() {
       if (next > elapsed) break;
       step = next;
     }
-    const x = Math.min(1, step / GROW_MS);
-    return 1 - (1 - x) * (1 - x);
+    return growthAt(step, hits.has(i));
+  };
+  /** その発言の、いま見えているいいね・リポスト・表示回数 */
+  const countsNow = (i: number) => grown(countsOf(i), growth(i));
+  // 返信は、投稿と同時には付かない。審判は少しあとに、観客はもっとあとに1人ずつ付く。
+  // 観客の返信の数は、バズる発言なら SPECTATORS_PER_POST 人、ふつうの発言は 0〜2 人（発言ごとに決まる）
+  const sinceAppeared = (i: number) => (appearedAt[i] === undefined ? Infinity : now - appearedAt[i]);
+  const spectatorCountOf = (i: number) => (hits.has(i) ? SPECTATORS_PER_POST : (i * 7 + 2) % SPECTATORS_PER_POST);
+  const spectatorDelayOf = (i: number, k: number) => 7000 + k * 9000 + ((i * 31 + k * 17) % 3000); // 投稿してから、k 人目の観客が返信するまで
+  const judgeShown = (i: number) => sinceAppeared(i) >= JUDGE_REPLY_MS;
+  /** いま付いている観客の返信（何人目か）の一覧 */
+  const shownSpectators = (i: number) =>
+    Array.from({ length: spectatorCountOf(i) }, (_, k) => k).filter((k) => sinceAppeared(i) >= spectatorDelayOf(i, k));
+  /** 返信の投稿時間（投稿より delayMs あとに返信した） */
+  const replyAgo = (i: number, delayMs: number) => {
+    const sec = Math.max(0, Math.round(((last - i) * TURN_INTERVAL_MS - delayMs) / 1000));
+    return sec === 0 ? "今" : `${sec}秒`;
   };
   const total = (t: Turn) => t.scores.logic + t.scores.counter + t.scores.fun;
   const who = (t: Turn) => ({
@@ -430,11 +607,11 @@ export default function BattlePage() {
       text: t.text,
       damage: t.damage,
       total: total(t),
-      replies: (i < last ? 1 : 0) + 1 + SPECTATORS_PER_POST, // 次の発言＋審判＋観客
+      replies: (i < last ? 1 : 0) + (judgeShown(i) ? 1 : 0) + shownSpectators(i).length, // いま付いている返信：次の発言＋審判＋観客
       growth: growth(i),
       onProfile: () => openProfile(t.speaker),
       postId: `turn-${i}`,
-      fullLikes: likeCount(t, i),
+      counts: countsOf(i),
     };
   };
 
@@ -487,6 +664,7 @@ export default function BattlePage() {
         quotedColor={who(turns[i]).color}
         postId={`judge-${i}`}
         onProfile={() => openProfile("@judge")}
+        counts={grown({ likes: Math.round(countsOf(i).likes / 2), reposts: Math.round(countsOf(i).reposts / 2), views: Math.round(countsOf(i).views * 0.6) }, growth(i))}
       />
     </div>
   );
@@ -496,7 +674,7 @@ export default function BattlePage() {
     <FillerPost
       key={`filler-${f}`}
       post={FILLER_POSTS[f]}
-      time={FILLER_TIMES[f]}
+      time={fillerTimeOf(f, FILLER_POSTS[f].likes)}
       postId={`filler-${f}`}
       onProfile={() => openProfile(FILLER_POSTS[f].handle)}
       onOpen={() =>
@@ -506,7 +684,7 @@ export default function BattlePage() {
           handle: FILLER_POSTS[f].handle,
           icon: FILLER_POSTS[f].icon,
           text: FILLER_POSTS[f].text,
-          time: FILLER_TIMES[f],
+          time: fillerTimeOf(f, FILLER_POSTS[f].likes),
           counts: fillerCounts(FILLER_POSTS[f].likes, `filler-${f}`),
         })
       }
@@ -572,10 +750,10 @@ export default function BattlePage() {
         handle="@judge"
         icon="👨‍⚖️"
         verified
-        time={ago(index)}
+        time={replyAgo(index, JUDGE_REPLY_MS)}
         replyTo={who(t).handle}
         text={`${t.comment}（論理${t.scores.logic}・反論${t.scores.counter}・面白さ${t.scores.fun} → 💥${t.damage}ダメージ）`}
-        likes={Math.round(total(t) * 21 * growth(index))}
+        likes={Math.round(countsNow(index).likes * 0.4)}
         postId={`jr-${index}`}
         onProfile={() => openProfile("@judge")}
       />
@@ -584,12 +762,12 @@ export default function BattlePage() {
   const spectatorOf = (index: number, k: number) => SPECTATOR_REPLIES[(index * SPECTATORS_PER_POST + k) % SPECTATOR_REPLIES.length];
   const spectatorPost = (index: number, k: number) => {
     const s = spectatorOf(index, k);
-    const likes = Math.round((30 + (((index + 1) * (k + 3) * 17) % 400)) * growth(index));
+    const likes = Math.round((((index + 1) * (k + 3) * 17) % 25) * growth(index)); // 観客の返信は、いいね 0〜24 件
     return (
       <SimplePost
         key={`spec-${index}-${k}`}
         {...s}
-        time={ago(index)}
+        time={replyAgo(index, spectatorDelayOf(index, k))}
         replyTo={who(turns[index]).handle}
         likes={likes}
         postId={`spec-${index}-${k}`}
@@ -687,6 +865,10 @@ export default function BattlePage() {
               setShown(0);
               setBattle(null);
               setOpening(text);
+              // ポストしたら、そのままスレッドを開く。レスを増やし始めるのは、新しいレスバが届いてから（fetchBattle の中）
+              setThreadAt(null);
+              setView({ name: "thread" });
+              window.scrollTo({ top: 0 });
             }}
           />
         ) : (
@@ -766,6 +948,15 @@ export default function BattlePage() {
   // ===== 2. スレッド（レスバの全部の発言） =====
   const thread = (
     <>
+      {/* レスバが届くまでは、自分の最初のつぶやきだけを出す（下に「返事を考えています」） */}
+      {turns.length === 0 && opening && (
+        <FillerPost
+          post={{ name: avatars[0].name, handle: "@player1", icon: avatars[0].name.slice(0, 1), text: opening, likes: 0 }}
+          time="いま"
+          postId="my-opening"
+          iconColor="bg-[#f4212e]"
+        />
+      )}
       {turns.length > 0 && (
         <FocusPost
           {...who(turns[0])}
@@ -778,7 +969,7 @@ export default function BattlePage() {
           growth={growth(0)}
           onProfile={postProps(0).onProfile}
           postId="turn-0"
-          fullLikes={likeCount(turns[0], 0)}
+          counts={countsOf(0)}
         />
       )}
       {turns.slice(1).map((_, k) => {
@@ -788,6 +979,20 @@ export default function BattlePage() {
       {typing}
       {/* レスバが終わったら、最後の発言の後にコミュニティーノート風の補足を出す */}
       {finished && liveBattle && <CommunityNote battle={liveBattle} />}
+      {/* 部屋のレスバ：投票の欄（読み返しながら投票できるように、スレッドのいちばん下に出す） */}
+      {voting && liveBattle && voteRoom && (
+        <section id="vote" className="flex scroll-mt-16 flex-col gap-4 border-t border-[#2f3336] px-4 py-6">
+          <VotePanel
+            battle={liveBattle}
+            view={vote.view}
+            roomCode={voteRoom}
+            isWatcher={isWatcher}
+            myAvatar={myAvatar}
+            onChange={refreshVote}
+            qrClassName="lg:hidden"
+          />
+        </section>
+      )}
       <div ref={bottomRef} />
     </>
   );
@@ -813,14 +1018,14 @@ export default function BattlePage() {
           growth={growth(index)}
           onProfile={postProps(index).onProfile}
           postId={`turn-${index}`}
-          fullLikes={likeCount(t, index)}
+          counts={countsOf(index)}
         />
 
         {/* 返信：次の発言（スレッドの続き） → 審判 → 観客 */}
         {index < last && <ReplyPost {...postProps(index + 1)} thread={false} onClick={() => go({ name: "post", index: index + 1 })} />}
         {index === last && typing}
-        {judgeReply(index)}
-        {Array.from({ length: SPECTATORS_PER_POST }, (_, k) => spectatorPost(index, k))}
+        {judgeShown(index) && judgeReply(index)}
+        {shownSpectators(index).map((k) => spectatorPost(index, k))}
       </>
     );
   };
@@ -897,7 +1102,7 @@ export default function BattlePage() {
     </>
   );
 
-  const likesOf = (i: number) => Math.round(likeCount(turns[i], i) * growth(i)); // その発言のいま見えているいいね数
+  const likesOf = (i: number) => countsNow(i).likes; // その発言のいま見えているいいね数
   // ===== 通知（自分 = プレイヤー1 への反応。新しい順） =====
   // 自分のポスト → いいね・リポスト・観客の返信・審判の引用、ほかの人が自分に言い返した発言 → 自分への返信（メンション）
   const actorOf = (u: { name: string; handle: string; icon: string }): NotificationActor => ({ name: u.name, handle: u.handle, icon: u.icon, onClick: () => openProfile(u.handle) });
@@ -908,7 +1113,7 @@ export default function BattlePage() {
         const openPost = () => go({ name: "post", index: i });
         const spectators = Array.from({ length: SPECTATORS_PER_POST }, (_, k) => spectatorOf(i, k));
         const likes = likesOf(i);
-        const reposts = Math.round(t.damage * growth(i));
+        const reposts = countsNow(i).reposts;
         // いいねした人のアイコン：その投稿の観客 → タイムラインの人の順に、いいねの数だけ（最大8人）
         const likers = [...spectators, ...FILLER_POSTS].slice(0, Math.min(likes, 8)).map(actorOf);
         const reposters = spectators.slice(0, Math.min(reposts, SPECTATORS_PER_POST)).map(actorOf);
@@ -995,7 +1200,7 @@ export default function BattlePage() {
     const a = AD_POSTS.findIndex((p) => p.handle === target);
     // 観客は、レスバの投稿にした返信
     const replies = turns.flatMap((_, i) =>
-      Array.from({ length: SPECTATORS_PER_POST }, (_, k) => (spectatorOf(i, k).handle === target ? spectatorPost(i, k) : null)),
+      shownSpectators(i).map((k) => (spectatorOf(i, k).handle === target ? spectatorPost(i, k) : null)),
     );
     const hackz = target === HACKZ.handle ? HACKZ_POSTS.map((_, k) => hackzPost(k)) : [];
     return [...replies.reverse(), ...hackz, f >= 0 ? fillerPost(f) : null, a >= 0 ? adPost(a) : null, ...past];
@@ -1006,7 +1211,7 @@ export default function BattlePage() {
   const searchView = (query: string) => {
     if (query === "#レスバ") {
       // #レスバ は、いまのレスバの発言と審判の投稿
-      const byLikes = turns.map((t, i) => ({ i, likes: likeCount(t, i) })).sort((a, b) => b.likes - a.likes);
+      const byLikes = turns.map((_, i) => ({ i, likes: countsNow(i).likes })).sort((a, b) => b.likes - a.likes);
       return {
         top: byLikes.map(({ i }) => turnPost(i)),
         latest: turns.flatMap((_, i) => [turnPost(i), judgePost(i)]).reverse(),
@@ -1061,7 +1266,8 @@ export default function BattlePage() {
   const unread = view.name === "notifications" ? 0 : notifCount - seenNotifs; // まだ見ていない通知の数
   const openNav = (n: (typeof NAV)[number]["view"]) => {
     if (n === "board") {
-      router.push("/thread");
+      saveForReturn();
+      router.push("/thread?from=timeline"); // from=timeline … 掲示板の上に「← タイムラインに戻る」を出す
       return;
     }
     go(n === "profile" ? { name: "profile", who: 0 } : { name: n });
@@ -1097,7 +1303,8 @@ export default function BattlePage() {
           me={{ name: avatars[0].name, handle: HANDLES[0], color: PLAYER_BG[colorOf(0)] }}
           onMe={() => openProfile(0)}
           finished={!!liveBattle && finished}
-          onResult={() => router.push("/winner")}
+          onResult={showResult}
+          resultLabel={votingOpen ? "投票へ" : "結果を見る"}
         />
         <Screen bare className="md:mx-0 md:max-w-[600px] md:border-x md:border-[#2f3336]">
           {/* 上に固定する見出し */}
@@ -1213,10 +1420,10 @@ export default function BattlePage() {
           <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-20 mx-auto flex w-full max-w-md justify-end px-4 md:hidden">
             {finished ? (
               <button
-                onClick={() => router.push("/winner")}
+                onClick={showResult}
                 className="pointer-events-auto rounded-full bg-[#1d9bf0] px-6 py-3.5 text-[15px] font-bold text-white shadow-lg shadow-black/50 active:bg-[#1a8cd8]"
               >
-                {tl(lang, "結果を見る")}
+                {tl(lang, votingOpen ? "投票する" : "結果を見る")}
               </button>
             ) : (
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#1d9bf0] text-3xl font-light text-white shadow-lg shadow-black/50">
@@ -1257,6 +1464,7 @@ export default function BattlePage() {
           onMoreTrends={() => go({ name: "explore" })}
           users={sideUsers}
           onMoreUsers={() => go({ name: "explore" })}
+          watchUrl={watchUrl}
         />
       </div>
     {menuMeta && (

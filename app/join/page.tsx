@@ -3,7 +3,11 @@
 // 部屋に入れるかを確かめて、部屋コードを覚えてから、トップ画面（/）へ進む。
 // Discord ログインが有効なときは、その前に「Discord でログイン」のボタンを出す（ログインが済んだら、ここに戻ってくる）。
 // スマホでは、ボタンを押すと Discord のアプリの「認証」画面が開く（lib/discordAppLink.ts）。パスワードの入力は要らない。
-// 入れないとき（部屋がない・満員・もう始まっている）は、理由を表示する。
+// 入れないとき（部屋がない）は、理由を表示する。
+// 「見るだけ」（観客）の入口も兼ねる。見るだけの人は、診断せずに待ち画面（/watch）へ進み、終わったあとの投票に参加できる。
+//   ・もう始まっている部屋 … 自動で「見るだけ」へ進む（投票の時間に QR を読んだ人も、ここから投票できる）
+//   ・満員の部屋 … 「見るだけで参加する」ボタンを出す
+//   ・Discord でログインする画面 … 下に「診断せずに見るだけにする」リンクを出す
 //
 // ※ レスバ（口論バトル）のことは内緒なので、画面に出す文言に「分身」「レスバ」「バトル」などを入れないこと。
 
@@ -19,6 +23,7 @@ import { announceDiagnosing, fetchRoom, setJoinedRoomCode } from "@/lib/roomClie
 export default function JoinPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [watchCode, setWatchCode] = useState<string | null>(null); // 入っていれば、エラーの下に「見るだけで参加する」ボタンを出す
   // 入っていれば「Discord でログイン」のボタンを出す。
   //   web … ブラウザでログインするリンク / app … Discord のアプリを開くリンク（スマホだけ。PC では null）
   const [login, setLogin] = useState<{ web: string; app: string | null; roomCode: string } | null>(null);
@@ -50,9 +55,10 @@ export default function JoinPage() {
       try {
         const room = await fetchRoom(code);
         if (room.status !== "waiting") {
-          setError("この部屋は、もう締め切られました。");
+          router.replace(`/watch?room=${room.code}`); // もう始まっている → 見るだけで参加する
         } else if (room.participants.length >= room.maxPlayers) {
           setError("この部屋は満員です。");
+          setWatchCode(room.code);
         } else {
           // Discord ログインが有効で、まだログインしていなければ、先にログインしてもらう。
           // 自動では移動させず、ボタンを押してもらう（ブラウザは、指で押したときしか、ほかのアプリを開かせてくれない）
@@ -98,7 +104,16 @@ export default function JoinPage() {
             <>
               <p className="text-5xl">🚪</p>
               <p className="text-lg font-bold">{error}</p>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">PC の画面をもう一度確認してください。</p>
+              {watchCode ? (
+                <a
+                  href={`/watch?room=${watchCode}`}
+                  className="mt-2 w-full rounded-full bg-zinc-900 py-4 font-bold text-white active:bg-zinc-700 dark:bg-white dark:text-black dark:active:bg-zinc-300"
+                >
+                  見るだけで参加する
+                </a>
+              ) : (
+                <p className="text-sm text-zinc-500 dark:text-zinc-400">PC の画面をもう一度確認してください。</p>
+              )}
             </>
           ) : login ? (
             <>
@@ -125,6 +140,10 @@ export default function JoinPage() {
               ) : (
                 <p className="text-sm text-zinc-500">「認証」を押すと、診断に進みます。</p>
               )}
+              {/* 診断はせず、見るだけで参加する（観客） */}
+              <a href={`/watch?room=${login.roomCode}`} className="mt-4 text-sm text-zinc-500 dark:text-zinc-400 underline">
+                診断せずに見るだけにする
+              </a>
             </>
           ) : (
             <>

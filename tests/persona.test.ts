@@ -108,7 +108,7 @@ test("レスバの AI へのルール：本人らしさは参考で、読み上�
   for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
     assert.match(prompt, /本人らしさ/);
     assert.match(prompt, /そのまま読み上げない/);
-    assert.match(prompt, /性格の土台は、あくまで「口調」と「ステータス」/); // 診断の結果のほうを優先する
+    assert.match(prompt, /性格の土台は、あくまで「口調」「ステータス」「信念」/); // 診断の結果のほうを優先する
   }
 });
 

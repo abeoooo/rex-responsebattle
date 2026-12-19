@@ -2,18 +2,21 @@
 // 「部屋」をデータベースに保存したり、読み出したりする。サーバー側（app/api/）からだけ使う。
 // データベースは Cloudflare の D1。`npm run dev` のときは、PC の中に自動でお試し用のデータベースができる。
 //
-// 表（テーブル）は3つ：
+// 表（テーブル）：
 //   rooms        … 部屋。部屋コードと状態（waiting / started）
 //   participants … 参加者。どの部屋に、どの分身で参加したか（Discord でログインした人は、その ID・名前・アイコンも）
 //                  待機画面から呼んだ「前に診断した人」も、ここに入る（past = 1。前の結果の写し）
 //   entries      … 入口を通って、診断を始めた人（待機画面に「診断中」と出すため）
 //   profiles     … Discord でログインした人の、性格を推測する材料と、人物メモ（読み書きは lib/profileStore.ts）
 //   room_battles … PC が作ったレスバと、PC がスレッドを開いた時刻（スマホにも同じタイミングで見せるため。lib/sharedBattle.ts）
+//                  投票を PC が締め切った時刻（vote_closed_at）も、ここに入れる
+//   room_votes   … レスバのあとの投票。どの部屋で、どの端末が、誰に入れたか（1つの端末につき1票。入れ直すと上書き。lib/vote.ts）
 // ※ 前に使っていた settings の表と、rooms の invite_url の列がデータベースに残っているが、いまは使っていない
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Avatar } from "@/types";
 import type { SharedBattle } from "@/lib/sharedBattle";
+import { countVotes, isVoteClosed, voteDeadline } from "@/lib/vote";
 import {
   MAX_PLAYERS,
   MIN_PLAYERS_TO_START,
@@ -90,6 +93,15 @@ export async function getDb(): Promise<D1> {
           thread_at INTEGER
         )`,
       ),
+      db.prepare(
+        `CREATE TABLE IF NOT EXISTS room_votes (
+          room_code TEXT NOT NULL,
+          voter_id TEXT NOT NULL,
+          choice INTEGER NOT NULL,
+          voted_at INTEGER NOT NULL,
+          PRIMARY KEY (room_code, voter_id)
+        )`,
+      ),
     ]);
 
     // あとから足した列。前に作った表には無いので、無いときだけ足す
@@ -114,6 +126,8 @@ export async function getDb(): Promise<D1> {
     //   thread_at … PC がスレッドを開いた時刻（サーバーの時計）。スマホはここから発言を出す
     const { results: battleColumns } = await db.prepare(`SELECT name FROM pragma_table_info('room_battles')`).all<{ name: string }>();
     if (!battleColumns.some((column) => column.name === "thread_at")) await db.prepare(`ALTER TABLE room_battles ADD COLUMN thread_at INTEGER`).run();
+    //   vote_closed_at … PC が「今すぐ結果発表」で投票を締め切った時刻（締め切っていなければ null）
+    if (!battleColumns.some((column) => column.name === "vote_closed_at")) await db.prepare(`ALTER TABLE room_battles ADD COLUMN vote_closed_at INTEGER`).run();
 
     schemaReady = true;
   }
@@ -382,7 +396,7 @@ export async function startRoom(code: string): Promise<{ ok: true; room: Room } 
 
 /**
  * PC が作ったレスバを、部屋に保存する（スマホにも同じレスバを見せるため）。
- * 始まった部屋にだけ保存できる。作り直したときは、新しいほうで上書きする。保存できたら true
+ * 始まった部屋にだけ保存できる。作り直したときは、新しいほうで上書きする（前のレスバへの票も消す）。保存できたら true
  */
 export async function saveRoomBattle(code: string, shared: SharedBattle): Promise<boolean> {
   const db = await getDb();
@@ -393,7 +407,10 @@ export async function saveRoomBattle(code: string, shared: SharedBattle): Promis
     )
     .bind(code, JSON.stringify(shared), Date.now(), code)
     .run();
-  return result.meta.changes >= 1;
+  if (result.meta.changes < 1) return false;
+  // 作り直したときは、前のレスバへの票を消す（番号が同じでも、別のレスバなので）
+  await db.prepare(`DELETE FROM room_votes WHERE room_code = ?`).bind(code).run();
+  return true;
 }
 
 /** 部屋に保存されたレスバと、PC がスレッドを開いた時刻（まだなら null）を読み出す。レスバがまだなければ null */
@@ -414,4 +431,75 @@ export async function saveRoomBattleThreadAt(code: string, threadAt: number): Pr
     .bind(threadAt, code)
     .run();
   return result.meta.changes === 1;
+}
+
+// ===== レスバのあとの投票 =====
+
+/** 投票の様子。counts（誰に何票）は、締め切ったあとだけ入れる（途中の票の数は、結果発表まで内緒） */
+export type VoteStatus = {
+  closed: boolean; // 締め切ったか
+  closesAt: number | null; // 締め切りの時刻（サーバーの時計）。まだ決まっていなければ null
+  total: number; // 入った票の数（だれに入ったかは、締め切るまで出さない）
+  counts: number[] | null; // プレイヤーごとの票の数。締め切る前は null
+  myChoice: number | null; // この端末が入れたプレイヤー。まだなら null
+  opening: string; // レスバの最初のつぶやき（端末が見ているレスバと同じかを確かめるため）
+};
+
+/** 部屋のレスバの、投票に使う情報。レスバがまだなければ null */
+async function getVoteBase(db: D1, code: string) {
+  const row = await db
+    .prepare(`SELECT data, thread_at, vote_closed_at FROM room_battles WHERE room_code = ?`)
+    .bind(code)
+    .first<{ data: string; thread_at: number | null; vote_closed_at: number | null }>();
+  if (!row) return null;
+  const shared = JSON.parse(row.data) as SharedBattle;
+  const deadline = voteDeadline(row.thread_at, shared.battle.turns.length);
+  return {
+    shared,
+    deadline,
+    closed: isVoteClosed(row.vote_closed_at, deadline, Date.now()),
+  };
+}
+
+/** 投票の様子を読む。voterId を渡すと、その端末が入れた相手も返す。レスバがまだなければ null */
+export async function getVoteStatus(code: string, voterId: string | null): Promise<VoteStatus | null> {
+  const db = await getDb();
+  const base = await getVoteBase(db, code);
+  if (!base) return null;
+
+  const { results } = await db.prepare(`SELECT voter_id, choice FROM room_votes WHERE room_code = ?`).bind(code).all<{ voter_id: string; choice: number }>();
+  const mine = voterId ? results.find((row) => row.voter_id === voterId) : undefined;
+  return {
+    closed: base.closed,
+    closesAt: base.deadline,
+    total: results.length,
+    counts: base.closed ? countVotes(results.map((row) => row.choice), base.shared.battle.avatars.length) : null,
+    myChoice: mine?.choice ?? null,
+    opening: base.shared.opening,
+  };
+}
+
+/** 投票できなかった理由。no_battle = レスバがない、closed = もう締め切った、bad_choice = そんなプレイヤーはいない */
+export type VoteFailure = "no_battle" | "closed" | "bad_choice";
+
+/** 票を入れる。同じ端末がもう一度入れたら、新しいほうで上書きする（締め切るまでは入れ直せる） */
+export async function saveVote(code: string, voterId: string, choice: number): Promise<{ ok: true } | { ok: false; reason: VoteFailure }> {
+  const db = await getDb();
+  const base = await getVoteBase(db, code);
+  if (!base) return { ok: false, reason: "no_battle" };
+  if (base.closed) return { ok: false, reason: "closed" };
+  if (choice >= base.shared.battle.avatars.length) return { ok: false, reason: "bad_choice" };
+  await db
+    .prepare(`INSERT OR REPLACE INTO room_votes (room_code, voter_id, choice, voted_at) VALUES (?, ?, ?, ?)`)
+    .bind(code, voterId, choice, Date.now())
+    .run();
+  return { ok: true };
+}
+
+/** 投票を締め切る（PC の「今すぐ結果発表」）。もう締め切っていたら、何もしない。レスバがなければ false */
+export async function closeVote(code: string): Promise<boolean> {
+  const db = await getDb();
+  await db.prepare(`UPDATE room_battles SET vote_closed_at = ? WHERE room_code = ? AND vote_closed_at IS NULL`).bind(Date.now(), code).run();
+  const row = await db.prepare(`SELECT 1 AS found FROM room_battles WHERE room_code = ?`).bind(code).first<{ found: number }>();
+  return !!row;
 }

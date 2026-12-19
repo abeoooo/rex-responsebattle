@@ -6,6 +6,10 @@
 // 3. 「前に診断した人を呼ぶ」で、前に診断した人の結果を、空いている席に入れられる（その場に人が足りないとき用）
 // 4. 開始ボタンを押すと、バトル画面（/battle）へ進む
 // 5. 「掲示板を見る」で、AIの掲示板（/thread）を別のタブで開く（待機画面はそのまま残る。タブを閉じれば戻れる）
+// 6. 参加用の QR の下に、小さく「見るだけの人」用の QR も出す（/watch。診断はせずに見て、終わったあとの投票に参加できる）。
+//    入口を分けておくと、見るだけの人が間違えて診断に進み、席を取ってしまうことがない
+// スマホで開いたときは、待機画面（部屋も作らない）の代わりに「PC で開くと診断できる」という案内と、
+// 掲示板へのボタンを出す（components/HostPhoneNotice.tsx）。スマホかどうかは、指で操作する小さい画面かで決める。
 //
 // この画面だけは PC の横長の画面が前提（ほかの画面はスマホ縦）。
 // 会場のスクリーンに映すので、スクロールなしで1画面に収める。
@@ -20,9 +24,11 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
+import QrCode from "@/components/QrCode";
+import HostPhoneNotice from "@/components/HostPhoneNotice";
 import { useGame } from "@/context/GameContext";
 import { callPastPerson, createRoom, fetchPastPeople, fetchRoom, removePastPerson, setBattleRoomCode, startRoom } from "@/lib/roomClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, type AxisKey } from "@/lib/diagnosis";
@@ -40,6 +46,7 @@ import {
 const POLL_INTERVAL_MS = 2000; // 参加者の一覧を更新する間隔
 const HOST_ROOM_KEY = "rex-host-room-code"; // 再読み込みしても同じ部屋を使えるように、部屋コードを覚えておく
 const QR_SIZE_PX = 300; // QR コードの大きさ。会場の後ろの席からでも読めるように大きめにする
+const WATCH_QR_SIZE_PX = 96; // 見るだけの人用の QR コードの大きさ（参加用より小さくして、間違えにくくする）
 // 画面の設計上の大きさ。これより大きい・小さいブラウザでは、この大きさで作った画面を丸ごと拡大・縮小して合わせる
 const STAGE_WIDTH = 1600;
 const STAGE_HEIGHT = 900;
@@ -65,7 +72,28 @@ const SLOT_STYLES = [
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "エラーが発生しました");
 
+// スマホかどうか：指で操作する画面で、縦か横のどちらかが 600px より短い（スマホは横向きでも縦が短い。タブレットや PC は含めない）
+const PHONE_QUERY = "(pointer: coarse) and ((max-width: 599px) or (max-height: 599px))";
+const subscribePhone = (onChange: () => void) => {
+  const mq = window.matchMedia(PHONE_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+};
+
 export default function HostPage() {
+  // サーバーで作るときは、どちらかわからないので何も出さない（null）。ブラウザで決まってから出す
+  const isPhone = useSyncExternalStore(
+    subscribePhone,
+    () => window.matchMedia(PHONE_QUERY).matches,
+    () => null,
+  );
+  if (isPhone === null) return null;
+  // スマホでは部屋を作らない（HostScreen を出さない）。ここに来るのはブラウザの中だけなので、window をそのまま使える
+  return isPhone ? <HostPhoneNotice url={`${window.location.origin}/host`} /> : <HostScreen />;
+}
+
+/** PC の待機画面（会場の画面）。開くと部屋を作る */
+function HostScreen() {
   const router = useRouter();
   const { setAvatars, setBattle, setOpening } = useGame();
   const [room, setRoom] = useState<Room | null>(null);
@@ -117,6 +145,8 @@ export default function HostPage() {
 
   // QR コードにする URL。このサイトの入口（/join）を開く
   const qrUrl = joinUrl;
+  // 見るだけの人の入口（/watch）の URL
+  const watchUrl = joinUrl && room ? `${new URL(joinUrl).origin}/watch?room=${room.code}` : null;
 
   // QR コードにする URL が決まったら（変わったら）、QR コードを描く
   useEffect(() => {
@@ -233,7 +263,7 @@ export default function HostPage() {
 
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-6">
           {/* 左：スマホ用の入口 */}
-          <section className="flex min-h-0 flex-col items-center justify-center gap-4 rounded-3xl border-2 border-zinc-300 bg-white p-7 text-center">
+          <section className="flex min-h-0 flex-col items-center justify-center gap-3 rounded-3xl border-2 border-zinc-300 bg-white px-7 py-4 text-center">
             <p className="text-3xl font-black">スマホで読み取って診断しよう</p>
             {/* QR コード。まわりに白い余白がないと読み取りにくいので、白い枠の中に描く */}
             <div className="rounded-2xl border-2 border-zinc-200 bg-white p-2">
@@ -249,6 +279,16 @@ export default function HostPage() {
               <p className="font-mono text-6xl font-black tracking-[0.2em]">{room?.code ?? "····"}</p>
             </div>
             <p className="font-mono text-base break-all text-zinc-600">{joinUrl}</p>
+            {/* 見るだけの人の入口（小さく）。※ 始まるまで内緒なので「投票」などの言葉は出さない */}
+            {watchUrl && (
+              <div className="flex items-center gap-4 rounded-2xl border-2 border-dashed border-zinc-300 px-4 py-1.5 text-left">
+                <QrCode url={watchUrl} size={WATCH_QR_SIZE_PX} label="見るだけの人用の QR コード" className="border-2 border-zinc-200" />
+                <div>
+                  <p className="text-xl font-black">診断はしないで見るだけの人</p>
+                  <p className="text-base font-bold text-zinc-600">こちらを読み取ってね</p>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* 右：参加者の一覧。診断が終わった人 → 診断中の人 → 空いている席（点線）の順に並べる */}

@@ -2,6 +2,7 @@
 // タイムラインに出す「審判の引用ポスト」の部品。
 // 審判が分身の発言を引用して、ツッコミ・点数・ダメージをつぶやく見た目にする。
 
+import type { PostCounts } from "@/components/likes";
 import PostActions from "@/components/PostActions";
 import UserIcon from "@/components/UserIcon";
 import { PLAYER_BG, type PlayerColor } from "@/lib/players";
@@ -18,9 +19,10 @@ type Props = {
   quotedColor: PlayerColor; // 引用した分身のアイコンの色
   postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
   onProfile?: () => void; // 審判のアイコン・名前を押したとき（審判のプロフィールを開く）
+  counts?: PostCounts; // いま見えている、いいね・リポスト・表示回数（省略すると点数から作る）
 };
 
-export default function JudgePost({ time, comment, scores, damage, quotedName, quotedHandle, quotedText, quotedColor, postId, onProfile }: Props) {
+export default function JudgePost({ time, comment, scores, damage, quotedName, quotedHandle, quotedText, quotedColor, postId, onProfile, counts }: Props) {
   const total = scores.logic + scores.counter + scores.fun;
   const iconColor = PLAYER_BG[quotedColor];
 
@@ -67,7 +69,13 @@ export default function JudgePost({ time, comment, scores, damage, quotedName, q
           <p className="mt-1 text-[14px] leading-snug text-[#e7e9ea]">{quotedText}</p>
         </div>
 
-        <PostActions replies={0} reposts={damage} likes={total * 21} views={total * 340 + 90} postId={postId} />
+        <PostActions
+          replies={0}
+          reposts={counts?.reposts ?? damage}
+          likes={counts?.likes ?? total * 21}
+          views={counts?.views ?? total * 340 + 90}
+          postId={postId}
+        />
       </div>
     </article>
   );
