@@ -17,6 +17,8 @@
 //   検索すると、タイトルで一覧をしぼりこみ、本文に言葉をふくむレスも「レスの検索結果」として出す。
 // ※ 一覧（現行スレ）は、最後に書き込まれた順の上位50個。並べ方は「更新順・新スレ順・勢い順・レス数順」から選べる。
 //   「勢い」（1日あたりのレスの数）も出す。止まった古いスレッドも、掘り起こされると一覧の上に戻ってくる。
+//   一覧の並び順は、読んでいる途中でずれないように止めておく。レス数や最終更新の時刻はその場で変わるが、
+//   並べ直すのは「新着あり」の帯を押したとき・並べ方や板や検索を変えたとき・スレッドから戻ったときだけ。
 //   一覧から外れたスレッドは「過去ログ・全スレ一覧」で、50個ずつページをめくって読める（2.5ちゃんねるの過去ログ倉庫と同じ考え方）。
 //   だから、同じ時刻に開いた人には、同じレスが同じ数だけ見える。
 // ※ どの画面からここへ来るか（アプリのどこに置くか）は、あとで決める。
@@ -408,10 +410,26 @@ function BoardView(props: {
   const [draft, setDraft] = useState(query); // 検索欄に打っている途中の言葉（検索を押したら反映）
   const q = query.trim().toLowerCase();
   const inTab = threads.filter((t) => tab === "all" || t.board === tab);
-  const sorted = sortThreads(
+  const fresh = sortThreads(
     inTab.filter((t) => q === "" || t.title.toLowerCase().includes(q)),
     sort,
   );
+  // 並び順を止めておく（読んでいる途中で、書き込みが付いたスレッドが上に飛んで行がずれないように）。
+  // 並べ方・板・検索を変えたときは、そのときの並びで止め直す。
+  // （前の表示の情報から state を直すので、effect ではなく表示を作るときに直す。React の「前の値を覚えておく」書き方）
+  const viewKey = `${sort}|${tab}|${q}`;
+  const [frozen, setFrozen] = useState<{ key: string; ids: string[]; latest: number } | null>(null);
+  const latestOf = (list: LiveThread[]) => Math.max(0, ...list.map((t) => t.updatedAt));
+  if (fresh.length > 0 && (frozen === null || frozen.key !== viewKey)) {
+    setFrozen({ key: viewKey, ids: fresh.map((t) => t.id), latest: latestOf(fresh) });
+  }
+  const order = frozen?.key === viewKey ? frozen.ids : fresh.map((t) => t.id);
+  const byId = new Map(fresh.map((t) => [t.id, t]));
+  // 止めた並びのまま出す（一覧から落ちたスレッドは消える。新しく立ったスレッドは、帯を押すまで出さない）
+  const sorted = order.map((id) => byId.get(id)).filter((t): t is LiveThread => t !== undefined);
+  // 止めたあとに書き込みが付いた・新しく立ったスレッドの数
+  const pending = frozen?.key === viewKey ? fresh.filter((t) => t.updatedAt > frozen.latest).length : 0;
+  const refresh = () => setFrozen({ key: viewKey, ids: fresh.map((t) => t.id), latest: latestOf(fresh) });
   // レスの検索結果（新しいレスから）
   const hits =
     q === ""
@@ -524,6 +542,15 @@ function BoardView(props: {
           ■ {tab === "all" ? "全板" : `${BOARDS[tab].label}板`}の現行スレッド一覧（{SORTS.find((s) => s.key === sort)?.label}・{sorted.length}件）
           {q !== "" && <span className="ml-1 font-normal text-zinc-500">タイトルに「{query.trim()}」</span>}
         </p>
+        {/* 止めたあとに動きがあったら、押すと並べ直す帯を出す（押すまで並びは変えない） */}
+        {pending > 0 && (
+          <button
+            onClick={refresh}
+            className="w-full border border-red-300 bg-red-50 py-2 text-sm font-bold text-red-700 hover:bg-red-100"
+          >
+            新着・更新あり（{pending}件） ― 押すと一覧を並べ直します
+          </button>
+        )}
         <ThreadRows threads={sorted} onOpen={onOpen} />
         {sorted.length === 0 && status !== "loading" && <p className="text-sm text-zinc-500">当てはまるスレッドはありません</p>}
       </section>
