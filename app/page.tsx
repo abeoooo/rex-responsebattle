@@ -1,6 +1,9 @@
 // このファイルは何をするか：
-// トップ画面（/）。アプリの紹介と、生まれる分身のタイプ一覧、スタートボタンを表示する。
+// トップ画面（/）。診断の紹介と、診断でわかるタイプの一覧、スタートボタンを表示する。
 // スタートを押すと前回のデータを消して診断画面へ進む。
+//
+// ※ レスバ（口論バトル）のことは会場の画面まで内緒にするので、この画面は「ただの MBTI 風の性格診断」に見せる。
+//   画面に出す文言に「分身」「レスバ」「バトル」「戦い方」などを入れないこと。
 
 "use client";
 
@@ -8,14 +11,15 @@ import { useRouter } from "next/navigation";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import { questions } from "@/data/questions";
+import { ARCHETYPES } from "@/lib/diagnosis";
 
-// 診断で生まれる分身のタイプ（data/questions.ts の TYPE_TABLE と名前をそろえている）
+// 診断でわかるタイプ（lib/diagnosis.ts の ARCHETYPES を、S/N と T/F の組み合わせごとに並べる）
 const TYPES = [
-  { initial: "論", name: "論破王タイプ", stat: "論理力", text: "筋の通った反論で、相手の矛盾を突く。", color: "bg-sky-800" },
-  { initial: "煽", name: "煽りの達人タイプ", stat: "煽り力", text: "挑発で相手のペースを崩していく。", color: "bg-rose-800" },
-  { initial: "鋼", name: "鋼メンタルタイプ", stat: "メンタル", text: "何を言われても動じない、粘りの守り。", color: "bg-emerald-800" },
-  { initial: "笑", name: "お笑い芸人タイプ", stat: "ユーモア", text: "ボケとツッコミで場の流れを奪う。", color: "bg-amber-700" },
-];
+  { key: "NT", initial: "理", letters: "N × T", color: "bg-sky-800" },
+  { key: "NF", initial: "想", letters: "N × F", color: "bg-violet-800" },
+  { key: "ST", initial: "現", letters: "S × T", color: "bg-emerald-800" },
+  { key: "SF", initial: "情", letters: "S × F", color: "bg-amber-700" },
+].map((t) => ({ ...t, ...ARCHETYPES[t.key] }));
 
 export default function TopPage() {
   const router = useRouter();
@@ -31,12 +35,12 @@ export default function TopPage() {
     <div className="min-h-dvh bg-black text-white">
       <Screen>
         <h1 className="text-4xl leading-tight font-black">
-          あなたの分身は、
+          あなたは、
           <br />
-          どんな人？
+          どんなタイプ？
         </h1>
         <p className="leading-relaxed text-zinc-300">
-          {questions.length}つの質問で、あなたの口ゲンカのスタイルを見つけよう。生まれたAI分身同士が、レスバで勝負します。
+          {questions.length}の質問に答えて、あなたの性格タイプを見つけよう。直感で答えるだけでOKです。
         </p>
 
         {/* 紹介カード：上半分は青と紫の丸を重ねた飾り、下半分は説明 */}
@@ -44,15 +48,15 @@ export default function TopPage() {
           <div className="relative flex h-52 items-center justify-center overflow-hidden">
             <div className="absolute -top-12 -right-12 size-48 rounded-full bg-sky-500" />
             <div className="absolute -bottom-24 -left-10 size-52 rounded-full bg-violet-500" />
-            <p className="relative text-8xl font-black tracking-tighter">VS</p>
+            <p className="relative text-8xl font-black tracking-tighter">?</p>
             <span className="absolute right-3 bottom-3 rounded-full bg-white px-3 py-1 text-xs font-bold text-black">
               {questions.length} QUESTIONS
             </span>
           </div>
           <div className="space-y-1 p-4">
-            <p className="text-sm text-zinc-500">AI分身レスバ</p>
-            <p className="font-bold">3分でわかる、あなたの分身</p>
-            <p className="text-sm text-zinc-500">4つのステータスから、戦い方を決めます。</p>
+            <p className="text-sm text-zinc-500">MBTI風 性格診断</p>
+            <p className="font-bold">3分でわかる、あなたの性格</p>
+            <p className="text-sm text-zinc-500">4つの軸から、あなたのタイプを判定します。</p>
           </div>
         </div>
 
@@ -64,17 +68,17 @@ export default function TopPage() {
             診断を始める
           </button>
           <div className="flex justify-between text-sm text-zinc-500">
-            <span>約3分・2人で遊ぶ</span>
-            <span>審判AIが採点</span>
+            <span>約3分・{questions.length}問</span>
+            <span>結果はすぐわかる</span>
           </div>
         </div>
 
-        {/* 分身のタイプ一覧 */}
+        {/* タイプ一覧 */}
         <section className="-mx-5 border-t border-zinc-800 pt-5">
-          <h2 className="px-5 pb-3 text-xl font-bold">どんな分身が生まれる？</h2>
+          <h2 className="px-5 pb-3 text-xl font-bold">どんなタイプがある？</h2>
           <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
             {TYPES.map((t) => (
-              <li key={t.name} className="flex gap-3 px-5 py-4">
+              <li key={t.key} className="flex gap-3 px-5 py-4">
                 <span
                   className={`flex size-10 shrink-0 items-center justify-center rounded-full font-bold ${t.color}`}
                 >
@@ -83,9 +87,9 @@ export default function TopPage() {
                 <div className="space-y-1">
                   <p className="text-sm">
                     <span className="font-bold">{t.name}</span>
-                    <span className="text-zinc-500"> · 得意：{t.stat}</span>
+                    <span className="text-zinc-500"> · {t.letters}</span>
                   </p>
-                  <p className="leading-relaxed">{t.text}</p>
+                  <p className="leading-relaxed">{t.description}</p>
                 </div>
               </li>
             ))}

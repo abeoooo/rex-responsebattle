@@ -8,4 +8,4 @@ NEXTJS_ENV=development
 USE_MOCK=true
 
 # 本物の AI で試すときだけ、下の行の # を外してキーを書く
-# ANTHROPIC_API_KEY=sk-ant-xxxxxxxx
+# GEMINI_API_KEY=xxxxxxxx
