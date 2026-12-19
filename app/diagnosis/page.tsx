@@ -1,19 +1,21 @@
 // このファイルは何をするか：
-// 診断画面（/diagnosis）。プレイヤー1 → プレイヤー2 の順に、名前入力と14問の質問への回答をしてもらう。
+// 診断画面（/diagnosis）。スマホの持ち主1人に、名前入力と14問の質問への回答をしてもらう。
+// （診断は1人1台のスマホでやる。相手の分身とのバトルは、別の画面で行う）
+// ※ レスバ（口論バトル）のことは会場の画面まで内緒にするので、この画面は「ただの性格診断」に見せる。
+//   画面に出す文言に「分身」「バトル」「戦い方」などを入れないこと。
 // 質問は「とてもそう思う〜全然思わない」の4択。質問は data/questions.ts、採点は lib/diagnosis.ts にある。
-// 2人とも終わったら分身を作って保存し、紹介画面（/result）へ進む。
+// 答え終わったら自分の分身（myAvatar）を作って保存し、結果画面（/result）へ進む。
 //
-// 流れ: [P1 名前] → [P1 質問] → [P1 完了・交代] → [P2 名前] → [P2 質問] → [P2 完了] → /result
+// 流れ: [名前] → [質問] → [完了] → /result
 
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import { ANSWER_CHOICES, questions } from "@/data/questions";
 import { answersToAvatar } from "@/lib/diagnosis";
-import type { Avatar, PlayerIndex } from "@/types";
 
 type Step = "name" | "question" | "complete";
 
@@ -21,16 +23,25 @@ const CHOICE_MARKS = ["A", "B", "C", "D"];
 
 export default function DiagnosisPage() {
   const router = useRouter();
-  const { setAvatars } = useGame();
+  const { setMyAvatar } = useGame();
 
-  const [player, setPlayer] = useState<PlayerIndex>(0); // 今答えているプレイヤー
   const [step, setStep] = useState<Step>("name");
   const [name, setName] = useState("");
-  const [answers, setAnswers] = useState<number[]>([]); // 今のプレイヤーの回答（とてもそう思う=3 / ややそう思う=1 / あまり思わない=-1 / 全然思わない=-3）
-  const [firstAvatar, setFirstAvatar] = useState<Avatar | null>(null); // P1の分身
-  const [secondAvatar, setSecondAvatar] = useState<Avatar | null>(null); // P2の分身
+  const [answers, setAnswers] = useState<number[]>([]); // 回答（とてもそう思う=3 / ややそう思う=1 / あまり思わない=-1 / 全然思わない=-3）
 
   const questionIndex = answers.length;
+
+  // この Next.js は、ほかの画面へ移っても診断画面を消さずに隠して、状態を残しておく。
+  // 診断が終わった状態で画面が隠れたら、次に開いたとき最初から始められるように戻しておく
+  // （途中まで答えた状態は残す）。名前はそのまま残すので、やり直すときに打ち直さなくてよい
+  useLayoutEffect(() => {
+    return () => {
+      if (step === "complete") {
+        setStep("name");
+        setAnswers([]);
+      }
+    };
+  }, [step]);
 
   const answer = (value: number) => {
     const next = [...answers, value];
@@ -38,23 +49,9 @@ export default function DiagnosisPage() {
       setAnswers(next);
       return;
     }
-    // このプレイヤーの回答が全部終わった → 完了画面へ
-    const avatar = answersToAvatar(name, next, questions);
-    if (player === 0) setFirstAvatar(avatar);
-    else setSecondAvatar(avatar);
+    // 全部答え終わった → 分身を作って保存し、完了画面へ
+    setMyAvatar(answersToAvatar(name, next, questions));
     setStep("complete");
-  };
-
-  const startPlayer2 = () => {
-    setPlayer(1);
-    setName("");
-    setAnswers([]);
-    setStep("name");
-  };
-
-  const showResult = () => {
-    setAvatars([firstAvatar!, secondAvatar!]);
-    router.push("/result");
   };
 
   // 左上の「←」：1つ前に戻る
@@ -64,39 +61,22 @@ export default function DiagnosisPage() {
     else router.push("/"); // トップへ
   };
 
-  // ===== 完了画面（P1 のあとは交代、P2 のあとは結果へ）=====
+  // ===== 完了画面 =====
   if (step === "complete") {
-    const isPlayer1 = player === 0;
     return (
       <Layout>
         <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
           <span className="flex size-14 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900 text-xl text-sky-400">
             ✦
           </span>
-          <p className="text-sm font-bold tracking-widest text-zinc-400">プレイヤー{player + 1} 診断完了</p>
+          <p className="text-sm font-bold tracking-widest text-zinc-400">診断完了</p>
           <h1 className="text-4xl leading-tight font-black">
-            {isPlayer1 ? (
-              <>
-                次は
-                <br />
-                プレイヤー2の番
-              </>
-            ) : (
-              <>
-                2人の分身が
-                <br />
-                誕生しました…
-              </>
-            )}
+            あなたのタイプが
+            <br />
+            わかりました…
           </h1>
-          <p className="leading-relaxed text-zinc-500">
-            {isPlayer1
-              ? "プレイヤー2にスマホを渡してください。"
-              : `${questions.length}つの回答から、2人の戦い方を分析しました。`}
-          </p>
-          <WhiteButton onClick={isPlayer1 ? startPlayer2 : showResult}>
-            {isPlayer1 ? "プレイヤー2の診断へ" : "結果を見る"}
-          </WhiteButton>
+          <p className="leading-relaxed text-zinc-500">{questions.length}問の回答から、あなたの性格を分析しました。</p>
+          <WhiteButton onClick={() => router.push("/result")}>結果を見る</WhiteButton>
         </div>
       </Layout>
     );
@@ -105,10 +85,8 @@ export default function DiagnosisPage() {
   // ===== 名前入力 =====
   if (step === "name") {
     return (
-      // プレイヤー2の名前入力では「←」を出さない（戻るとプレイヤー1の結果が消えるため）
-      <Layout onBack={player === 0 ? goBack : undefined}>
-        <p className="text-sm font-bold text-sky-400">プレイヤー{player + 1}</p>
-        <h1 className="-mt-3 text-2xl font-bold">あなたの名前は？</h1>
+      <Layout onBack={goBack}>
+        <h1 className="text-2xl font-bold">あなたの名前は？</h1>
         <input
           className="rounded-full border border-zinc-700 bg-zinc-900 px-5 py-4 text-base text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
           placeholder="ニックネーム（12文字まで）"
@@ -126,7 +104,6 @@ export default function DiagnosisPage() {
   // ===== 質問 =====
   const q = questions[questionIndex];
   // 進み具合（%）。答えた数で計算するので、最初は 0 で、答えるごとに伸びる。
-  // プレイヤー2になると answers が空に戻るので、バーも 0 に戻る
   const progress = (questionIndex / questions.length) * 100;
   return (
     <Layout onBack={goBack}>
@@ -134,7 +111,7 @@ export default function DiagnosisPage() {
       <div className="space-y-2">
         <div className="flex justify-between text-sm">
           <span className="font-bold text-sky-400">
-            プレイヤー{player + 1}（{name}）
+            {name} さん
           </span>
           <span className="text-zinc-500">
             {questionIndex + 1} / {questions.length} 問
@@ -178,7 +155,7 @@ function Layout({ children, onBack }: { children: ReactNode; onBack?: () => void
               ←
             </button>
           )}
-          <span className="font-bold">AI分身診断</span>
+          <span className="font-bold">MBTI風 性格診断</span>
         </header>
         {children}
       </Screen>
