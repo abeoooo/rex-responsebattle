@@ -60,7 +60,7 @@ const HANDLES = PLAYER_HANDLES; // 分身の @ID（プレイヤー1〜4。lib/pl
 const SPECTATORS_PER_POST = 3; // 投稿の詳細に出す観客のコメントの数
 const GROW_MS = 12000; // 投稿してから、いいね等が伸びきるまでの時間
 const TICK_MS = 400; // いいね等の数字を更新する間隔
-const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間"]; // タイムラインの関係ない投稿の時間
+const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間", "5時間", "6時間", "8時間", "半日前", "昨日", "昨日", "2日前", "3日前"]; // タイムラインの関係ない投稿の時間
 
 // プロフィールを開く人：番号 = レスバに出た人（0〜3）、それ以外は @ID（"@judge" = 審判、ほかは関係ない投稿の人など）
 type Who = PlayerIndex | string;
@@ -618,6 +618,14 @@ export default function BattlePage() {
         {adPost(5)}
         {fillerPost(14)}
         {fillerPost(15)}
+        {fillerPost(16)}
+        {fillerPost(17)}
+        {fillerPost(18)}
+        {fillerPost(19)}
+        {fillerPost(20)}
+        {fillerPost(21)}
+        {fillerPost(22)}
+        {fillerPost(23)}
         {adPost(6)}
         {adPost(7)}
         {adPost(8)}

@@ -41,6 +41,14 @@ export const FILLER_POSTS: FillerPost[] = [
   { name: "自転車通勤の人", handle: "@jitensha_tsukin", icon: "🚲", text: "雨の日は電車に負ける。晴れの日は自転車が勝つ。", likes: 37 },
   { name: "週末ピアノ", handle: "@weekend_piano", icon: "🎹", text: "練習曲は毎回同じところで止まる。そこが一番大事。", likes: 205 },
   { name: "観葉植物係", handle: "@kanyou_shokubutsu", icon: "🪴", text: "水やりを忘れて枯らすのが年1回の恒例行事。今年は耐えた。", likes: 64 },
+  { name: "ふとん係", handle: "@futon_hito", icon: "🛏️", text: "布団を干したら、午後から雨。急いで取り込んだ。ふかふか、最高。", likes: 150 },
+  { name: "ホットサンド派", handle: "@hotsando_ha", icon: "🥪", text: "朝はホットサンド。チーズがのびるまでが勝負。", likes: 210 },
+  { name: "ギター練習中", handle: "@guitar_renshu", icon: "🎸", text: "コードは3つ覚えた。今日からこの3つで全部弾く。", likes: 96 },
+  { name: "ルンバ見守り隊", handle: "@souji_robo", icon: "🤖", text: "ルンバがソファの下で動けなくなっていた。救出した。", likes: 480 },
+  { name: "通勤ラジオ", handle: "@radio_tsukin", icon: "📻", text: "通勤のラジオ。天気予報のあとに流れる曲が毎朝の楽しみ。", likes: 72 },
+  { name: "ゆで卵職人", handle: "@yudedamago", icon: "🥚", text: "ゆで卵の殻がきれいにむけた。今年一番の成果。", likes: 120 },
+  { name: "読書記録", handle: "@dokusho_log", icon: "📚", text: "今年の読書、30冊達成。来年は50冊が目標。", likes: 260 },
+  { name: "おにぎり研究家", handle: "@onigiri_ken", icon: "🍙", text: "コンビニのおにぎり、海苔がパリッとしているほうが勝ち。", likes: 340 },
 ];
 
 export const AD_POSTS: AdPost[] = [
@@ -177,6 +185,46 @@ export const TRENDS: Trend[] = [
  * 中身は、その投稿の内容に合わせて書いている（つながりのある返信にするため）。
  */
 export const RELATED_REPLIES: Record<string, { by: string; text: string }[]> = {
+  "@futon_hito": [
+    { by: "@tenki_hito", text: "取り込めてよかったです。雨の前に干し直せたのは正解ですね" },
+    { by: "@asakatsu_oji", text: "ふかふかの布団、今夜が楽しみですね" },
+    { by: "@kintore_bu", text: "布団を干すのも、いい運動になりそうです" },
+  ],
+  "@hotsando_ha": [
+    { by: "@panko_bakery", text: "のびるチーズ、タイミングが大事ですよね" },
+    { by: "@shinya_jisui", text: "朝からホットサンドは、ちょっと豪華ですね" },
+    { by: "@nekomaru_daily", text: "具は何を入れているんですか？" },
+  ],
+  "@guitar_renshu": [
+    { by: "@weekend_piano", text: "3つのコードで弾ける曲、意外とたくさんありますよ" },
+    { by: "@kintore_bu", text: "まずは一曲、通して弾けるといいですね" },
+    { by: "@game_shitai", text: "何の曲を弾くんですか？" },
+  ],
+  "@souji_robo": [
+    { by: "@densha_nemuri", text: "ソファの下、よく引っかかりますよね" },
+    { by: "@nekomaru_daily", text: "救出されたルンバ、ほっとしたと思います" },
+    { by: "@inu_sanpo", text: "下にものを置かないようにすると、防げますよ" },
+  ],
+  "@radio_tsukin": [
+    { by: "@jitensha_tsukin", text: "天気予報のあとの曲、朝の楽しみになりますよね" },
+    { by: "@asakatsu_oji", text: "通勤の曲、何ですか？" },
+    { by: "@densha_nemuri", text: "朝の一曲で、一日の気分が変わりますよね" },
+  ],
+  "@yudedamago": [
+    { by: "@panko_bakery", text: "殻がきれいにむけると、うれしいですよね" },
+    { by: "@shinya_jisui", text: "コツは冷水につけることだと聞きました" },
+    { by: "@ramen_meguri", text: "今年一番なら、写真も見てみたいです" },
+  ],
+  "@dokusho_log": [
+    { by: "@toshokan_hito", text: "30冊はすごいです！ 図書館の予約も役に立ちますね" },
+    { by: "@kanyou_shokubutsu", text: "来年の50冊、応援しています" },
+    { by: "@daigakusei_bot", text: "おすすめの本があったら教えてください" },
+  ],
+  "@onigiri_ken": [
+    { by: "@ramen_meguri", text: "海苔のパリパリ、大事ですよね" },
+    { by: "@panko_bakery", text: "海苔は食べる直前に巻くのがおすすめです" },
+    { by: "@nekomaru_daily", text: "具は何が好きですか？" },
+  ],
   "@nekomaru_daily": [
     { by: "@inu_sanpo", text: "わかる。犬も作業の邪魔をするのが仕事だと思ってます" },
     { by: "@weekend_piano", text: "鍵盤に乗ってくる猫、うちにもいます。練習が中断されます" },
