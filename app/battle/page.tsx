@@ -368,15 +368,18 @@ export default function BattlePage() {
   }, [view.name, shown]);
 
   // 掲示板（/thread）から「← タイムラインに戻る」で帰ってきたら、出ていく前の状態（どの画面・何レス目まで・いいね等・スクロール位置）に戻す。
-  // ページを移るとこの画面の中身は消えるので、出ていくときに sessionStorage に置いておき、戻ったら1回だけ読んで消す
-  const restored = useRef(false);
+  // ふつうは Next.js がこの画面を消さずに隠しておく（next.config.ts の cacheComponents）ので、戻ればそのままの状態で出る。
+  // ただ、ほかの画面をいくつも見ると消されることがあるので、念のため出ていくときに sessionStorage にも置いておき、
+  // この画面を新しく作り直したときだけ、それを読んで元に戻す（読んだら消す）
+  const mountedOnce = useRef(false); // この画面を作ってから、すでに1回この処理をしたか（隠して戻ったときは true のまま）
   const battleKey = battle ? `${opening ?? ""}\n${battle.turns[0]?.text ?? ""}` : null; // どのレスバの状態か（別のレスバには使わない）
   useEffect(() => {
-    if (restored.current || !battleKey) return;
-    restored.current = true;
+    if (!battleKey) return;
     const raw = sessionStorage.getItem(RETURN_KEY);
+    if (raw) sessionStorage.removeItem(RETURN_KEY);
+    if (mountedOnce.current) return; // 隠しておいた画面に戻ってきただけ。状態は残っているので、何もしない
+    mountedOnce.current = true;
     if (!raw) return;
-    sessionStorage.removeItem(RETURN_KEY);
     try {
       const s = JSON.parse(raw) as ReturnSnapshot;
       if (s.key !== battleKey) return;
