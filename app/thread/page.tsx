@@ -21,7 +21,8 @@
 //   並べ直すのは「新着あり」の帯を押したとき・並べ方や板や検索を変えたとき・スレッドから戻ったときだけ。
 //   一覧から外れたスレッドは「過去ログ・全スレ一覧」で、50個ずつページをめくって読める（2.5ちゃんねるの過去ログ倉庫と同じ考え方）。
 //   だから、同じ時刻に開いた人には、同じレスが同じ数だけ見える。
-// ※ どの画面からここへ来るか（アプリのどこに置くか）は、あとで決める。
+// ※ ここへは、レスバ画面（/battle）の下のナビゲーション「掲示板」と、待機画面（/host）の「掲示板を見る」から来る。
+//   レスバ画面から来たとき（URL に ?from=timeline）は、いちばん上に「← タイムラインに戻る」の帯を出す（押すとレスバ画面の元の場所に戻る）。
 // ※ 本物の掲示板っぽくするため、広告（data/ads.ts）を出す。YouTube の動画と、会社のサイトへのリンクを交互に出す。
 //   一覧の上に1つ、スレッドのタイトルの下に1つ、レス AD_EVERY 件ごとに1つ、画面の下に固定で1つ（× で閉じられる）。
 //   PC のように画面が広いとき（lg 以上）は、横いっぱいを使う3列にする（左：会社の広告欄、真ん中：掲示板、右：動画の広告欄）。
@@ -30,7 +31,8 @@
 
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useRouter } from "next/navigation";
 import Screen from "@/components/Screen";
 import ThreadPost from "@/components/ThreadPost";
 import { AdCard, LinkAdCard } from "@/components/LinkAd";
@@ -105,8 +107,20 @@ function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Se
     });
 }
 
+/** useSyncExternalStore 用。URL の ?from=timeline は、この画面を開いているあいだは変わらないので見張らない */
+const noSubscribe = () => () => {};
+/** レスバ画面（SNS風のタイムライン）から来たか（URL に ?from=timeline が付いているか） */
+const cameFromTimeline = () => new URLSearchParams(window.location.search).get("from") === "timeline";
+
 export default function ThreadPage() {
   const board = MOCK_BOARD;
+  const router = useRouter();
+  const fromTimeline = useSyncExternalStore(noSubscribe, cameFromTimeline, () => false); // サーバーで作るときは出さない
+  /** レスバ画面に戻る。ふつうは「戻る」と同じ動き。履歴が無いとき（この画面から開き直したときなど）は移動する */
+  const backToTimeline = () => {
+    if (window.history.length > 1) router.back();
+    else router.push("/battle");
+  };
   const [shared, setShared] = useState<SharedThread[] | null>(null); // サーバーから受け取ったスレッド（読み込む前は null）
   const [stats, setStats] = useState<BoardStats | null>(null); // 掲示板全体の数（板ごとのスレッドの数など）
   const [mine, setMine] = useState<string | null>(null); // 見ている人の分身の ID（ログインしていなければ null）
@@ -234,6 +248,15 @@ export default function ThreadPage() {
     // 昔ながらの文字だけの掲示板のように、薄いグレーの背景に黒い文字で出す
     // （下に固定した広告があるあいだは、最後の行が広告に隠れないよう、下にすき間を空ける）
     <div className={`min-h-dvh bg-[#efefef] text-black ${bannerClosed ? "" : "pb-28"}`}>
+      {/* レスバ画面（タイムライン）から来たときだけ、いちばん上に戻るための帯を出す */}
+      {fromTimeline && (
+        <button onClick={backToTimeline} className="block w-full bg-black text-white active:bg-zinc-800">
+          <span className={`mx-auto flex items-center gap-2 px-5 py-2 text-sm font-bold ${WIDE}`}>
+            <span aria-hidden>←</span>
+            タイムラインに戻る
+          </span>
+        </button>
+      )}
       {/* 上：ロゴとサイトの名前（押すとトップに戻る）、スレッドを開いているときは一覧に戻るボタン、自動で書き込まれていることを示す印。
           帯は画面の端から端まで引き、中身は下の掲示板と同じ幅にそろえる */}
       <header className="border-b border-zinc-300 bg-[#fffaf0]">

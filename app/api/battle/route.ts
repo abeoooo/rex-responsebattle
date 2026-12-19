@@ -1,8 +1,8 @@
 // このファイルは何をするか：
 // POST /api/battle — 2〜4体の分身を受け取り、レスバと審判の採点を作って返す。
 // - 2体なら1対1、3〜4体なら乱戦（全員が同じスレッドで言い合う。ルールは lib/battle.ts）
-// - LLM（Google Gemini）を1回呼んで、発言と採点をまとめてJSONで生成させる
-// - JSONが壊れていたり、安全フィルタで止められたりしたら1回だけリトライする
+// - LLM（Claude Haiku 5.5）を1回呼んで、発言と採点をまとめてJSONで生成させる
+// - JSONが壊れていたり、AI が断ったり混雑していたりしたら、少し待って最大2回やり直す
 // - ダメージと勝敗は LLM ではなく lib/battle.ts で計算する
 // - レスバができたあと、LLM にもう1回頼んで要約（200〜300字・コミュニティーノートに出す）を作る（lib/summary.ts）。失敗したら要約なしで返す
 // - 環境変数 USE_MOCK=true のときは LLM を呼ばずダミーを返す
@@ -10,6 +10,7 @@
 //   見本のバトル（/battle/demo）のように share: false が届いたときは保存しない
 // APIキーはサーバー側（このファイル）でだけ使う。ブラウザ側のコードに書かないこと！
 
+import Anthropic from "@anthropic-ai/sdk";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextResponse } from "next/server";
 import type { Avatar, Battle, PlayerIndex, Turn } from "@/types";
@@ -24,8 +25,47 @@ import { SUMMARY_RETRY_HINT, buildSummaryPrompt, dataSummary, parseSummary, summ
 // Vercel での最大実行時間（秒）。LLM の返答待ちがあるので長めにする
 export const maxDuration = 60;
 
-// 使うモデル。環境変数 GEMINI_MODEL で変えられる（例：gemini-3.6-flash）
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+// 使うモデル（安くて速い Claude Haiku 5.5）。環境変数 BATTLE_MODEL で変えられる
+const DEFAULT_MODEL = "claude-haiku-5-5";
+// AI の返事を待つ時間。これを超えたら、やり直しに回す
+const LLM_TIMEOUT_MS = 45_000;
+
+/** レスバの返事の形（JSON スキーマ）。AI はこの形どおりにしか返せないので、JSON が壊れてやり直すことがなくなる */
+const TURNS_SCHEMA = {
+  type: "object",
+  properties: {
+    turns: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          speaker: { type: "integer" },
+          target: { type: "integer" },
+          text: { type: "string" },
+          scores: {
+            type: "object",
+            properties: { logic: { type: "integer" }, counter: { type: "integer" }, fun: { type: "integer" } },
+            required: ["logic", "counter", "fun"],
+            additionalProperties: false,
+          },
+          comment: { type: "string" },
+        },
+        required: ["speaker", "target", "text", "scores", "comment"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["turns"],
+  additionalProperties: false,
+} as const;
+
+/** 要約の返事の形（JSON スキーマ） */
+const SUMMARY_SCHEMA = {
+  type: "object",
+  properties: { summary: { type: "string" } },
+  required: ["summary"],
+  additionalProperties: false,
+} as const;
 
 export async function POST(req: Request) {
   // ---- 1. リクエストの中身をチェック ----
@@ -92,13 +132,13 @@ const MAX_RETRIES = 2;
 const RETRY_WAIT_MS = [1000, 2500];
 
 /**
- * LLM を呼び、やり直せば直るかもしれない失敗（JSONが壊れている・Gemini が混雑している など）なら、少し待って最大2回やり直す。
+ * LLM を呼び、やり直せば直るかもしれない失敗（JSONが壊れている・AI が混雑している など）なら、少し待って最大2回やり直す。
  * APIキー間違いなど、やり直しても同じ失敗は、すぐにエラーにする
  */
 async function generateWithRetry(avatars: Avatar[], opening: string): Promise<RawTurn[]> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return parseTurns(await callLLM(systemPromptFor(avatars.length), buildUserPrompt(avatars, opening), 8000), avatars.length);
+      return parseTurns(await callLLM(systemPromptFor(avatars.length), buildUserPrompt(avatars, opening), 16000, TURNS_SCHEMA), avatars.length);
     } catch (e) {
       if (!(e instanceof RetryableError) || attempt >= MAX_RETRIES) throw e;
       console.warn(`[api/battle] やり直します（${attempt + 1}回目）:`, e.message);
@@ -107,17 +147,11 @@ async function generateWithRetry(avatars: Avatar[], opening: string): Promise<Ra
   }
 }
 
-/** やり直せば直るかもしれないエラー（JSONが壊れている・安全フィルタで止められた・Gemini が混雑している・つながらない） */
+/** やり直せば直るかもしれないエラー（JSONが壊れている・AI が断った・AI が混雑している・つながらない） */
 class RetryableError extends Error {}
 
-/** やり直せば直るかもしれない HTTP の状態（429 = 呼びすぎ、5xx = Gemini 側の一時的な不調） */
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
-
-/** Gemini の返事のうち、使うところだけの形 */
-type GeminiResponse = {
-  candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
-  promptFeedback?: { blockReason?: string };
-};
+/** やり直せば直るかもしれない HTTP の状態（429 = 呼びすぎ、5xx・529 = Anthropic 側の一時的な不調や混雑） */
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 529]);
 
 /**
  * レスバの要約を作る（AI）。字数が足りない・形がおかしいときは、「短すぎた」と伝えて作り直す（最大3回）。
@@ -128,7 +162,7 @@ async function makeSummary(battle: Battle): Promise<string> {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const prompt = buildSummaryPrompt(battle) + (attempt > 0 ? SUMMARY_RETRY_HINT : "");
-      const summary = parseSummary(await callLLM(summarySystemPrompt, prompt, 2000));
+      const summary = parseSummary(await callLLM(summarySystemPrompt, prompt, 4000, SUMMARY_SCHEMA));
       if (summary) return summary;
       console.warn(`[api/battle] 要約の字数や形が合わないので、やり直します（${attempt + 1}回目）`);
     } catch (e) {
@@ -138,48 +172,43 @@ async function makeSummary(battle: Battle): Promise<string> {
   return dataSummary(battle);
 }
 
-/** Gemini API（generateContent）を呼んで、返事のテキストを返す。system は指示文、user は今回の材料、maxOutputTokens は返事の上限 */
-async function callLLM(system: string, user: string, maxOutputTokens: number): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("GEMINI_API_KEY が設定されていません（.env.local を確認）");
-  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+/**
+ * Claude（Anthropic の Messages API）を呼んで、返事のテキストを返す。system は指示文、user は今回の材料、
+ * maxTokens は返事の上限（AI が考える分も含むので、多めにとる）。schema は返事の JSON の形。
+ * API キーは環境変数 ANTHROPIC_API_KEY から自動で読む。やり直しはこのファイルの generateWithRetry でやるので、SDK にはさせない
+ */
+async function callLLM(system: string, user: string, maxTokens: number, schema: Record<string, unknown>): Promise<string> {
+  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY が設定されていません（.env.local を確認）");
+  const client = new Anthropic({ timeout: LLM_TIMEOUT_MS, maxRetries: 0 });
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  let res: Response;
+  let response: Anthropic.Message;
   try {
-    res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, // キーはURLではなくヘッダーで送る
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: "user", parts: [{ text: user }] }],
-        generationConfig: {
-          responseMimeType: "application/json", // JSON で返させる
-          maxOutputTokens, // 発言の一覧（20発言）や要約が途中で切れないように多めにとる
-        },
-        // 口ゲンカの台本なので、嫌がらせ判定を「ひどいものだけ止める」にゆるめる
-        safetySettings: [
-          { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
-          { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
-        ],
-      }),
+    response = await client.messages.create({
+      model: process.env.BATTLE_MODEL || DEFAULT_MODEL,
+      max_tokens: maxTokens,
+      system,
+      messages: [{ role: "user", content: user }],
+      output_config: {
+        effort: "low", // 台本を書くだけなので、考える量は少なくてよい（速く・安くなる）
+        format: { type: "json_schema", schema }, // 決まった形の JSON で返してもらう
+      },
     });
   } catch (e) {
-    throw new RetryableError(`Gemini API につながりませんでした: ${e instanceof Error ? e.message : String(e)}`);
+    if (e instanceof Anthropic.APIConnectionError) throw new RetryableError(`Claude につながりませんでした: ${e.message}`);
+    if (e instanceof Anthropic.APIError) {
+      const message = `Claude API エラー ${e.status}: ${e.message.slice(0, 300)}`;
+      throw e.status !== undefined && RETRYABLE_STATUS.has(e.status) ? new RetryableError(message) : new Error(message);
+    }
+    throw e;
   }
 
-  if (!res.ok) {
-    const message = `Gemini API エラー ${res.status}: ${(await res.text()).slice(0, 300)}`;
-    throw RETRYABLE_STATUS.has(res.status) ? new RetryableError(message) : new Error(message);
-  }
-
-  const data = (await res.json()) as GeminiResponse;
-  if (data.promptFeedback?.blockReason) {
-    throw new RetryableError(`安全フィルタで止められました（${data.promptFeedback.blockReason}）`);
-  }
-  const candidate = data.candidates?.[0];
-  const text = candidate?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
-  if (!text) throw new RetryableError(`返事が空でした（finishReason: ${candidate?.finishReason}）`);
+  if (response.stop_reason === "refusal") throw new RetryableError("AI が作成を断りました");
+  if (response.stop_reason === "max_tokens") throw new RetryableError("返事が長すぎて途中で切れました");
+  const text = response.content
+    .filter((block): block is Anthropic.TextBlock => block.type === "text")
+    .map((block) => block.text)
+    .join("");
+  if (!text) throw new RetryableError(`返事が空でした（stop_reason: ${response.stop_reason}）`);
   return text;
 }
 

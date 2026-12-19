@@ -30,7 +30,7 @@
 	],
 	"vars": {
 		// true のあいだは LLM を呼ばず、ダミーのレスバ・掲示板を返し、人物メモも作らない（AI の回数もお金も減らない）。
-		// 今は "false"（本物の AI）。API キー（GEMINI_API_KEY・ANTHROPIC_API_KEY）は `npx wrangler secret put` で登録済み。
+		// 今は "false"（本物の AI）。API キー（ANTHROPIC_API_KEY）は `npx wrangler secret put` で登録済み。
 		// API キーはこのファイルに書かないこと！
 		"USE_MOCK": "false",
 		// Discord ログイン用の、アプリの ID（公開されてよい値）。手順は docs/discord-login.md。
