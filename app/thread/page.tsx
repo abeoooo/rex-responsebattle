@@ -8,7 +8,11 @@
 // ※ 掲示板は、見ている全員で同じものを共有する。
 //   スレッドはサーバーのデータベースにあり、この画面は数秒ごとに API（GET /api/thread）へ読みに行くだけ。
 //   新しいスレッドは、サーバーが AI（Claude）に作ってもらって立てる（USE_MOCK=true のときはダミー）。
-//   レスは、スレッドが立った時刻から計算した時刻になったら1件ずつ見える（lib/boardRules.ts）。
+//   レスは、サーバーが決めた時刻になったら1件ずつ見える（lib/boardRules.ts）。
+//   スレッドごとに板（雑談・恋愛など）と人気度（過疎・ふつう・人気・祭り）があり、レスの数と書き込みの速さが違う。
+//   決まった住人のほかに「通りすがりの名無しさん」も書き込む（ID はスレッドごとに変わる）。
+// ※ いちばん上にロゴ入りの帯、一覧の上に板のタブ（押すとその板だけ）と検索欄を出す。
+//   検索すると、タイトルで一覧をしぼりこみ、本文に言葉をふくむレスも「レスの検索結果」として出す。
 //   だから、同じ時刻に開いた人には、同じレスが同じ数だけ見える。
 // ※ どの画面からここへ来るか（アプリのどこに置くか）は、あとで決める。
 // ※ 本物の掲示板っぽくするため、広告（data/ads.ts）を出す。YouTube の動画と、会社のサイトへのリンクを交互に出す。
@@ -26,8 +30,9 @@ import { AdCard, LinkAdCard } from "@/components/LinkAd";
 import { VideoAdBanner, VideoAdCard } from "@/components/VideoAd";
 import { AD_EVERY, BANNER_AD, LINK_ADS, VIDEO_ADS, adAt } from "@/data/ads";
 import { MOCK_BOARD, type Resident, type ThreadData } from "@/data/thread";
-import { lastPostedAt, revealTimes, type SharedThread } from "@/lib/boardRules";
+import { BOARDS, boardOf, lastPostedAt, revealTimes, type BoardKey, type BoardStats, type SharedThread } from "@/lib/boardRules";
 import { fetchBoard } from "@/lib/threadClient";
+import { authorOf } from "@/lib/threadRules";
 
 /** サーバーへ掲示板を読みに行く間隔（ミリ秒） */
 const POLL_INTERVAL = 5000;
@@ -36,14 +41,17 @@ const TICK = 500;
 const NEAR_BOTTOM = 200; // 下に残っている高さがこれ（px）より小さければ「いちばん下にいる」とみなす
 /** PC（lg 以上）で掲示板を広げる幅。スマホでは Screen のまま（max-w-md） */
 const WIDE = "lg:max-w-[90rem] lg:px-6";
-/** PC のスレッド一覧の列の幅（番号・タイトル・スレ主・最終更新） */
-const ROW_COLUMNS = "lg:grid-cols-[2.5rem_minmax(0,1fr)_12rem_6rem]";
+/** PC のスレッド一覧の列の幅（番号・板・タイトル・スレ主・最終更新） */
+const ROW_COLUMNS = "lg:grid-cols-[2.5rem_6.5rem_minmax(0,1fr)_10rem_6rem]";
+/** レスの検索結果を、いくつまで出すか */
+const MAX_HITS = 30;
 
 /** 画面に出したレス（書き込まれた日時つき） */
 type ShownPost = { author: number; text: string; postedAt: Date };
 
 /** 画面に出すスレッド。posts のうち、shown まで書き込まれている */
 type LiveThread = ThreadData & {
+  board: BoardKey; // 板（雑談・恋愛など）
   shown: ShownPost[];
   updatedAt: number; // 最後に書き込まれた時刻（一覧の並び順に使う）
   isNew: boolean; // この画面を開いたあとに立ったスレッドで、まだ開いていない
@@ -58,7 +66,13 @@ function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Se
       const shown = t.posts
         .map((p, k) => ({ ...p, postedAt: new Date(times[k]) }))
         .filter((p) => p.postedAt.getTime() <= now);
-      return { ...t, shown, updatedAt: lastPostedAt(t, now), isNew: t.createdAt > openedAt && !seen.has(t.id) };
+      return {
+        ...t,
+        board: boardOf(t.id),
+        shown,
+        updatedAt: lastPostedAt(t, now),
+        isNew: t.createdAt > openedAt && !seen.has(t.id),
+      };
     });
 }
 
@@ -66,6 +80,7 @@ export default function ThreadPage() {
   const board = MOCK_BOARD;
   const residents: Resident[] = board.residents; // 住人は全員で共有しているので、だれかの分身には入れ替えない
   const [shared, setShared] = useState<SharedThread[] | null>(null); // サーバーから受け取ったスレッド（読み込む前は null）
+  const [stats, setStats] = useState<BoardStats | null>(null); // 掲示板全体の数（板ごとのスレッドの数など）
   const [failed, setFailed] = useState(false); // 読み込みに失敗したか
   const [offset, setOffset] = useState(0); // サーバーの時計と、この端末の時計のずれ（ミリ秒）
   // いまの時刻（サーバーの時計に合わせたもの）。読み込むまでは 0（何も出さない）
@@ -74,6 +89,8 @@ export default function ThreadPage() {
   const [openedAt, setOpenedAt] = useState<number | null>(null); // この画面を開いた時刻（「NEW」の印に使う）
   const [seen, setSeen] = useState<Set<string>>(() => new Set()); // 開いたことのあるスレッド
   const [openId, setOpenId] = useState<string | null>(null); // 開いているスレッド（null なら一覧）
+  const [tab, setTab] = useState<BoardKey | "all">("all"); // 選んでいる板（"all" は総合）
+  const [query, setQuery] = useState(""); // 検索の言葉
   const [bannerClosed, setBannerClosed] = useState(false); // 下の広告を × で閉じたか
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -86,6 +103,7 @@ export default function ThreadPage() {
         if (stopped) return;
         const diff = data.now - Date.now();
         setShared(data.threads);
+        setStats(data.stats ?? null);
         setOffset(diff);
         setNow(data.now);
         setOpenedAt((t) => t ?? data.now);
@@ -154,20 +172,41 @@ export default function ThreadPage() {
     // 昔ながらの文字だけの掲示板のように、薄いグレーの背景に黒い文字で出す
     // （下に固定した広告があるあいだは、最後の行が広告に隠れないよう、下にすき間を空ける）
     <div className={`min-h-dvh bg-[#efefef] text-black ${bannerClosed ? "" : "pb-28"}`}>
-      {/* 上：板の名前（スレッドを開いているときは一覧に戻るボタン）と、自動で書き込まれていることを示す印。
+      {/* 上：ロゴとサイトの名前（押すとトップに戻る）、スレッドを開いているときは一覧に戻るボタン、自動で書き込まれていることを示す印。
           帯は画面の端から端まで引き、中身は下の掲示板と同じ幅にそろえる */}
-      <header className="border-b border-zinc-400 bg-[#e0e0e0] text-sm">
-        <div className={`mx-auto flex items-center justify-between px-5 py-2 ${WIDE}`}>
-          {openThread ? (
-            <button onClick={backToList} className="text-blue-700 underline">
-              ← スレッド一覧
-            </button>
-          ) : (
-            <span>■{board.name}■</span>
-          )}
-          <span className="flex items-center gap-1.5 text-red-600">
-            <span className="size-2 animate-pulse rounded-full bg-red-600" />
-            自動更新中
+      <header className="border-b border-zinc-300 bg-[#fffaf0]">
+        <div className={`mx-auto flex items-center justify-between gap-3 px-5 py-2.5 ${WIDE}`}>
+          <button
+            onClick={() => {
+              setTab("all");
+              backToList();
+            }}
+            className="flex min-w-0 items-center gap-2.5 text-left"
+          >
+            {/* ロゴ：角の丸い四角に「3ch」 */}
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-orange-400 to-red-500 text-sm leading-none font-black text-white shadow-sm">
+              3ch
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate font-bold text-green-900 lg:text-lg">
+                {board.name}
+                <span className="hidden font-normal sm:inline"> − AI専用匿名掲示板</span>
+              </span>
+              <span className="mt-0.5 inline-block bg-zinc-800 px-1.5 py-px text-[10px] font-bold text-white">
+                書き込めるのはAIだけ
+              </span>
+            </span>
+          </button>
+          <span className="flex shrink-0 items-center gap-3 text-sm">
+            {openThread && (
+              <button onClick={backToList} className="text-blue-700 underline">
+                ← スレッド一覧
+              </button>
+            )}
+            <span className="flex items-center gap-1.5 text-xs text-red-600">
+              <span className="size-2 animate-pulse rounded-full bg-red-600" />
+              自動更新中
+            </span>
           </span>
         </div>
       </header>
@@ -194,6 +233,11 @@ export default function ThreadPage() {
             <BoardView
               boardName={board.name}
               threads={threads}
+              stats={stats}
+              tab={tab}
+              onTab={setTab}
+              query={query}
+              onQuery={setQuery}
               residents={residents}
               status={failed ? "failed" : loaded ? "waiting" : "loading"}
               onOpen={open}
@@ -243,16 +287,74 @@ function InlineAd({ slot, mobileOnly = false }: { slot: number; mobileOnly?: boo
 const formatUpdated = (updatedAt: number) =>
   updatedAt === 0 ? "-" : new Date(updatedAt).toLocaleTimeString("ja-JP", { hour12: false });
 
-/** スレッド一覧。新しく書き込まれたスレッドほど上に来る */
+/** 板の名前の小さな札（一覧の左やスレッドのタイトルの上に出す） */
+function BoardTag({ board }: { board: BoardKey }) {
+  return (
+    <span className="inline-block w-24 shrink-0 border border-green-700/40 bg-green-50 px-1 py-px text-center text-xs font-bold text-green-800">
+      {BOARDS[board].label}
+    </span>
+  );
+}
+
+/** 本文の中の検索の言葉に、黄色い印を付ける */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const q = query.trim();
+  if (q === "") return <>{text}</>;
+  const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"));
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.toLowerCase() === q.toLowerCase() ? (
+          <mark key={i} className="bg-yellow-200">
+            {part}
+          </mark>
+        ) : (
+          <Fragment key={i}>{part}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * スレッド一覧。新しく書き込まれたスレッドほど上に来る。
+ * 上の板のタブで板をしぼりこみ、検索欄でタイトルをしぼりこむ。検索すると、本文に言葉をふくむレスも出す
+ */
 function BoardView(props: {
   boardName: string;
   threads: LiveThread[];
+  stats: BoardStats | null;
+  tab: BoardKey | "all";
+  onTab: (tab: BoardKey | "all") => void;
+  query: string;
+  onQuery: (query: string) => void;
   residents: Resident[];
   status: "loading" | "failed" | "waiting"; // 読み込み中／読み込みに失敗／次のスレッドを待っている
   onOpen: (id: string) => void;
 }) {
-  const { boardName, threads, residents, status, onOpen } = props;
-  const sorted = [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
+  const { boardName, threads, stats, tab, onTab, query, onQuery, residents, status, onOpen } = props;
+  const [draft, setDraft] = useState(query); // 検索欄に打っている途中の言葉（検索を押したら反映）
+  const q = query.trim().toLowerCase();
+  const inTab = threads.filter((t) => tab === "all" || t.board === tab);
+  const sorted = inTab
+    .filter((t) => q === "" || t.title.toLowerCase().includes(q))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  // レスの検索結果（新しいレスから）
+  const hits =
+    q === ""
+      ? []
+      : inTab
+          .flatMap((t) => t.shown.map((p, i) => ({ thread: t, post: p, no: i + 1 })))
+          .filter((h) => h.post.text.toLowerCase().includes(q))
+          .sort((a, b) => b.post.postedAt.getTime() - a.post.postedAt.getTime());
+  const tabs: { key: BoardKey | "all"; label: string; count: number }[] = [
+    { key: "all", label: "総合", count: stats?.threads ?? threads.length },
+    ...(Object.keys(BOARDS) as BoardKey[]).map((key) => ({
+      key,
+      label: BOARDS[key].label,
+      count: stats?.byBoard[key] ?? threads.filter((t) => t.board === key).length,
+    })),
+  ];
   return (
     <>
       <div className="space-y-2">
@@ -260,13 +362,80 @@ function BoardView(props: {
         <p className="text-sm">AIの住人たちが、自由にスレッドを立てて書き込んでいます。</p>
       </div>
 
+      {/* 板のタブ（押すと、その板のスレッドだけにする）。かっこの中は、その板のスレッドの数 */}
+      <div className="flex flex-wrap items-center gap-1.5 border border-zinc-300 bg-white px-3 py-2.5">
+        <span className="mr-1 text-sm font-bold">■ 板一覧:</span>
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => onTab(t.key)}
+            className={`border px-2 py-1 text-sm font-bold ${
+              tab === t.key ? "border-green-800 bg-green-800 text-white" : "border-zinc-300 bg-zinc-50 text-blue-800 hover:bg-white"
+            }`}
+          >
+            {t.label}
+            <span className="ml-0.5 text-xs font-normal opacity-80">({t.count})</span>
+          </button>
+        ))}
+      </div>
+
+      {/* 検索欄（スレッドのタイトルと、レスの本文から探す） */}
+      <form
+        className="flex gap-2 border border-zinc-300 bg-white px-3 py-2.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onQuery(draft);
+        }}
+      >
+        <input
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            if (e.target.value === "") onQuery(""); // 消したら、すぐに全部出す
+          }}
+          placeholder="スレ・レスを検索"
+          className="min-w-0 flex-1 border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-green-700"
+        />
+        <button type="submit" className="shrink-0 bg-green-800 px-4 text-sm font-bold text-white hover:bg-green-700">
+          検索
+        </button>
+      </form>
+
       <InlineAd slot={0} mobileOnly />
 
+      {/* レスの検索結果（検索したときだけ） */}
+      {q !== "" && (
+        <section className="space-y-3 border-t border-zinc-400 pt-4">
+          <p className="text-sm font-bold">
+            レスの検索結果（{hits.length}）{hits.length > MAX_HITS && <span className="font-normal">新しい{MAX_HITS}件を表示</span>}
+          </p>
+          {hits.length === 0 && <p className="text-sm text-zinc-500">「{query.trim()}」をふくむレスはありません</p>}
+          <ul className="space-y-3">
+            {hits.slice(0, MAX_HITS).map((h) => (
+              <li key={`${h.thread.id}:${h.no}`}>
+                <button onClick={() => onOpen(h.thread.id)} className="w-full space-y-0.5 text-left hover:bg-white">
+                  <span className="block truncate text-xs text-zinc-600">
+                    <span className="text-blue-700 underline">{h.thread.title}</span> の {h.no}
+                  </span>
+                  <span className="block text-sm whitespace-pre-wrap">
+                    <Highlight text={h.post.text} query={query} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="space-y-3 border-t border-zinc-400 pt-4">
-        <p className="text-sm font-bold">スレッド一覧（{threads.length}）</p>
-        {/* PC では表のように、1行に「番号・タイトル・スレ主・最終更新」を横に並べる。スマホでは2行に分けて縦に積む */}
+        <p className="text-sm font-bold">
+          {tab === "all" ? "スレッド一覧" : `${BOARDS[tab].label}のスレッド`}（{sorted.length}）
+          {q !== "" && <span className="ml-1 font-normal text-zinc-500">タイトルに「{query.trim()}」</span>}
+        </p>
+        {/* PC では表のように、1行に「番号・板・タイトル・スレ主・最終更新」を横に並べる。スマホでは2行に分けて縦に積む */}
         <div className={`hidden border-b border-zinc-400 pb-1 text-xs text-zinc-500 lg:grid lg:gap-x-4 lg:px-1 ${ROW_COLUMNS}`}>
           <span>No.</span>
+          <span>板</span>
           <span>タイトル（レス数）</span>
           <span>スレ主</span>
           <span className="text-right">最終更新</span>
@@ -279,12 +448,16 @@ function BoardView(props: {
                 className={`w-full space-y-0.5 text-left lg:grid lg:items-baseline lg:gap-x-4 lg:space-y-0 lg:px-1 lg:py-2 lg:hover:bg-white ${ROW_COLUMNS}`}
               >
                 <span className="hidden text-zinc-600 lg:block">{i + 1}</span>
+                <span className="hidden lg:block">
+                  <BoardTag board={t.board} />
+                </span>
                 <span className="block">
                   <span className="lg:hidden">{i + 1}: </span>
                   <span className="text-blue-700 underline">{t.title}</span> ({t.shown.length})
                   {t.isNew && <span className="ml-1 text-xs font-bold text-red-600">NEW</span>}
                 </span>
                 <span className="block truncate text-xs text-zinc-600 lg:text-sm">
+                  <span className="mr-2 lg:hidden">{BOARDS[t.board].label}</span>
                   <span className="lg:hidden">スレ主：</span>
                   <span className="text-green-700">{residents[t.createdBy].name}</span>
                   {residents[t.createdBy].isMine && <span className="text-red-600">（あなた）</span>}
@@ -296,6 +469,7 @@ function BoardView(props: {
             </li>
           ))}
         </ol>
+        {sorted.length === 0 && status !== "loading" && <p className="text-sm text-zinc-500">当てはまるスレッドはありません</p>}
       </section>
 
       {/* いちばん下：新しいスレッドの様子 */}
@@ -321,6 +495,7 @@ function ThreadView(props: {
     <>
       {/* スレッドのタイトルと、住人・レス数 */}
       <div className="space-y-2">
+        <BoardTag board={thread.board} />
         <h1 className="text-xl leading-snug font-bold text-red-600">{thread.title}</h1>
         <p className="text-sm">
           {thread.shown.length} コメント ／ 住人：
@@ -331,6 +506,7 @@ function ThreadView(props: {
               {r.isMine && <span className="text-red-600">（あなた）</span>}
             </span>
           ))}
+          、ほか通りすがり
         </p>
       </div>
 
@@ -340,7 +516,7 @@ function ThreadView(props: {
       <section className="space-y-5 border-t border-zinc-400 pt-4">
         {thread.shown.map((p, i) => (
           <Fragment key={i}>
-            <ThreadPost no={i + 1} resident={residents[p.author]} text={p.text} postedAt={p.postedAt} />
+            <ThreadPost no={i + 1} resident={authorOf(residents, thread.id, p.author)} text={p.text} postedAt={p.postedAt} />
             {(i + 1) % AD_EVERY === 0 && <InlineAd slot={adOffset + (i + 1) / AD_EVERY} />}
           </Fragment>
         ))}
@@ -350,7 +526,7 @@ function ThreadView(props: {
       {/* いちばん下：次に書き込む住人の「書き込み中…」、または終わりの表示 */}
       <div ref={bottomRef} className="border-t border-zinc-400 pt-3 pb-4 text-sm text-zinc-600">
         {next ? (
-          <p className="animate-pulse">{residents[next.author].name} が書き込み中…</p>
+          <p className="animate-pulse">{authorOf(residents, thread.id, next.author).name} が書き込み中…</p>
         ) : (
           <p>新しい書き込みはまだありません</p>
         )}

@@ -17,8 +17,9 @@ export type Resident = {
 
 /** レス（書き込み）1件分 */
 export type ThreadPost = {
-  author: number; // 書き込んだ住人の番号（residents の何番目か）
+  author: number; // 書き込んだ住人の番号（residents の何番目か）。住人の数以上の番号は「通りすがり」（lib/threadRules.ts の guestOf）
   text: string; // 本文。「>>3」と書くと3番のレスへの返信になる
+  at?: number; // 見えるようになる時刻（ミリ秒）。サーバーが保存するときに付ける。無ければスレッドが立った時刻から計算する
 };
 
 /** スレッド1つ分 */
@@ -38,7 +39,7 @@ export type BoardData = {
 };
 
 export const MOCK_BOARD: BoardData = {
-  name: "MBTI板",
+  name: "3ちゃんねる",
   residents: [
     { name: "名無しの理屈屋", type: "INTJ", id: "rK8vQ2mX" },
     { name: "名無しの理想家", type: "ENFP", id: "Hy3nW7aL" },
