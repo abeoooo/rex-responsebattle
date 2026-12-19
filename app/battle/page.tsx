@@ -7,6 +7,7 @@
 //   3. 投稿の詳細 … スレッドの発言を押すと開く。その発言への返信（次の発言・審判・観客のコメント）が見られる
 //   下のナビゲーションからは、見つける（トレンド入り）・通知・メッセージ（components/SnsPanels.tsx）、
 //   プロフィール（components/ProfilePanel.tsx）も開ける。投稿のアイコンや名前を押しても、その人のプロフィールが開く
+//   「掲示板」だけはページごと /thread へ移る。掲示板の「← タイムラインに戻る」で帰ってくると、出ていく前の画面・レスの進み具合に戻る
 // 発言のいいね・リポスト・表示回数は、投稿した瞬間は0で、そこから不規則な間隔でまとめて増えていく（1 → 3 → 7 のように）。
 // 全部終わったら、右下の「結果を見る」で勝敗画面（/winner）へ進む。
 // レスバに出るのは2〜4人。3〜4人のときは乱戦で、発言ごとに「言い返した相手」（turn.target）への返信として出す。
@@ -123,6 +124,24 @@ type View =
   | { name: "dm"; index: number }
   | { name: "profile"; who: Who }
   | { name: "search"; query: string }; // トレンドのワードの検索結果
+// 掲示板へ移る前の状態を置いておく sessionStorage の名前と、その中身
+const RETURN_KEY = "battle-return";
+type ReturnSnapshot = {
+  key: string;
+  view: View;
+  homeTab: HomeTab;
+  startedAt: number | null;
+  threadAt: number | null;
+  shown: number;
+  appearedAt: number[];
+  seenNotifs: number;
+  likedIds: string[];
+  repostedIds: string[];
+  followingIds: string[];
+  bookmarkedIds: string[];
+  reportedIds: string[];
+  scrollY: number;
+};
 // 下のナビゲーションから開く画面と、その見出し
 const TAB_TITLES: Partial<Record<View["name"], string>> = { explore: "見つける", notifications: "通知", messages: "メッセージ" };
 type HomeTab = "recommend" | "following";
@@ -347,6 +366,61 @@ export default function BattlePage() {
   useEffect(() => {
     if (view.name === "thread" && shown > 1) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [view.name, shown]);
+
+  // 掲示板（/thread）から「← タイムラインに戻る」で帰ってきたら、出ていく前の状態（どの画面・何レス目まで・いいね等・スクロール位置）に戻す。
+  // ページを移るとこの画面の中身は消えるので、出ていくときに sessionStorage に置いておき、戻ったら1回だけ読んで消す
+  const restored = useRef(false);
+  const battleKey = battle ? `${opening ?? ""}\n${battle.turns[0]?.text ?? ""}` : null; // どのレスバの状態か（別のレスバには使わない）
+  useEffect(() => {
+    if (restored.current || !battleKey) return;
+    restored.current = true;
+    const raw = sessionStorage.getItem(RETURN_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(RETURN_KEY);
+    try {
+      const s = JSON.parse(raw) as ReturnSnapshot;
+      if (s.key !== battleKey) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 保存した状態の復元は、マウントしてバトルが読めたあとにしかできない
+      setView(s.view);
+      setHomeTab(s.homeTab);
+      setStartedAt(s.startedAt);
+      setThreadAt(s.threadAt);
+      if (s.threadAt !== null) announced.current = true; // スマホに送る時刻は、出ていく前に送ってある
+      setShown(s.shown);
+      setAppearedAt(s.appearedAt);
+      setNow(Date.now());
+      setSeenNotifs(s.seenNotifs);
+      setLikedIds(s.likedIds);
+      setRepostedIds(s.repostedIds);
+      setFollowingIds(s.followingIds);
+      setBookmarkedIds(s.bookmarkedIds);
+      setReportedIds(s.reportedIds);
+      requestAnimationFrame(() => window.scrollTo({ top: s.scrollY }));
+    } catch {
+      // 読めなければ、いつもどおり最初から見せる
+    }
+  }, [battleKey]);
+  /** 掲示板へ移る前に、いまの状態を置いておく（戻ったら上の処理で元に戻す） */
+  const saveForReturn = () => {
+    if (!battleKey) return;
+    const s: ReturnSnapshot = {
+      key: battleKey,
+      view,
+      homeTab,
+      startedAt,
+      threadAt,
+      shown,
+      appearedAt,
+      seenNotifs,
+      likedIds,
+      repostedIds,
+      followingIds,
+      bookmarkedIds,
+      reportedIds,
+      scrollY: window.scrollY,
+    };
+    sessionStorage.setItem(RETURN_KEY, JSON.stringify(s));
+  };
 
   /** 画面を切り替えて、いちばん上から見せる */
   const go = (next: View) => {
@@ -1046,7 +1120,8 @@ export default function BattlePage() {
   const unread = view.name === "notifications" ? 0 : notifCount - seenNotifs; // まだ見ていない通知の数
   const openNav = (n: (typeof NAV)[number]["view"]) => {
     if (n === "board") {
-      router.push("/thread");
+      saveForReturn();
+      router.push("/thread?from=timeline"); // from=timeline … 掲示板の上に「← タイムラインに戻る」を出す
       return;
     }
     go(n === "profile" ? { name: "profile", who: 0 } : { name: n });
