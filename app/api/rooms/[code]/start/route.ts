@@ -17,6 +17,6 @@ export async function POST(_req: Request, { params }: { params: Promise<{ code: 
     return NextResponse.json({ error: `${MIN_PLAYERS_TO_START}人以上そろってから始めてください` }, { status: 409 });
   } catch (e) {
     console.error("[api/rooms/start]", e);
-    return NextResponse.json({ error: "バトルを始められませんでした。もう一度試してください。" }, { status: 500 });
+    return NextResponse.json({ error: "始められませんでした。もう一度試してください。" }, { status: 500 });
   }
 }

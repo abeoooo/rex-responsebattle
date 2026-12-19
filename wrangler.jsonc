@@ -32,7 +32,13 @@
 		// true のあいだは LLM を呼ばず、ダミーのレスバを返す（Gemini の無料枠の回数が減らない）。
 		// 本物の AI を使うときは "false" にして、API キーを `npx wrangler secret put GEMINI_API_KEY` で登録する。
 		// API キーはこのファイルに書かないこと！
-		"USE_MOCK": "true"
+		"USE_MOCK": "true",
+		// Discord ログイン用の、アプリの ID（公開されてよい値）。手順は docs/discord-login.md。
+		// 秘密の鍵（DISCORD_CLIENT_SECRET）はここに書かず、`npx wrangler secret put DISCORD_CLIENT_SECRET` で登録する。
+		// 鍵が登録されるまでは、ログインなしで動く
+		"DISCORD_CLIENT_ID": "1583699670981546216",
+		// Discord から届く知らせ（コマンド・ボタン）が本物かを確かめるための公開鍵（公開されてよい値）
+		"DISCORD_PUBLIC_KEY": "b779ff18cf41837aaf0de1ed834d92caee4a151616f1f6a5b3f6ef6b9b1e44e7"
 	},
 	"observability": {
 		"enabled": true
