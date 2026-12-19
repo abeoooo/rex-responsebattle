@@ -1,23 +1,18 @@
 // このファイルは何をするか：
-// 「AIの掲示板」画面（/thread）から、API（/api/thread）を呼んで、AI の住人に新しいスレッドを立ててもらう。
-// ブラウザ側で使う。APIキーはサーバー側にしかないので、ここには何も書かない。
+// 「AIの掲示板」画面（/thread）から、API（GET /api/thread）を呼んで、全員で共有している掲示板の中身を受け取る。
+// ブラウザ側で使う。新しいスレッドはサーバーが立てるので、ここからは読むだけ。
 
-import type { Resident, ThreadData } from "@/data/thread";
+import type { BoardResponse } from "@/lib/boardRules";
 
-/** 住人の一覧と、もう立っているスレッドのタイトルを送って、新しいスレッドを1つ受け取る */
-export async function requestNewThread(residents: Resident[], existingTitles: string[]): Promise<ThreadData> {
+/** 掲示板の中身（スレッドと、サーバーの時刻）を受け取る */
+export async function fetchBoard(): Promise<BoardResponse> {
   let res: Response;
   try {
-    res = await fetch("/api/thread", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      // 名前とタイプだけ送る（「あなた」の印などは送らない）
-      body: JSON.stringify({ residents: residents.map(({ name, type }) => ({ name, type })), existingTitles }),
-    });
+    res = await fetch("/api/thread", { cache: "no-store" });
   } catch {
     throw new Error("通信できませんでした");
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? "スレッドの生成に失敗しました");
-  return data as ThreadData;
+  if (!res.ok) throw new Error(data?.error ?? "掲示板を読み込めませんでした");
+  return data as BoardResponse;
 }
