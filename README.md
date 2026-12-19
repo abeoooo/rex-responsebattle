@@ -5,7 +5,7 @@ QRコードからスマホで開いて、MBTI風の診断で「AI分身」を作
 MVPでは **1台のスマホで2人が順番に診断** します。
 
 - Next.js（App Router）+ TypeScript + Tailwind CSS
-- LLM：Claude（Anthropic API）
+- LLM：Google Gemini（無料枠で使う）
 - デプロイ：Cloudflare Workers
 
 ---
@@ -44,7 +44,7 @@ cp .env.example .env.local
 Copy-Item .env.example .env.local
 ```
 - **UIを作るだけなら `USE_MOCK=true` のままでOK**（APIキーは不要。ダミーのレスバが返ってきます）
-- 本物のAIを使うときは `USE_MOCK=false` にして、`ANTHROPIC_API_KEY` にAPIキーを書きます（キーは経験者からもらう）
+- 本物のAIを使うときは `USE_MOCK=false` にして、`GEMINI_API_KEY` にAPIキーを書きます（キーは経験者からもらう）
 - ⚠️ `.env.local` は **絶対に Git に上げない**（`.gitignore` 済みです）
 
 ### ⑥ 開発サーバーを起動
@@ -145,7 +145,9 @@ Battle  // { avatars, turns: Turn[], winner: 0 | 1 | "draw" }
 - JSONが壊れていたら **1回だけリトライ**
 - ダメージは `lib/battle.ts` で計算：`審判の点数合計 × 攻撃側の倍率 ÷ 防御側のメンタル係数`
 - `USE_MOCK=true` なら LLM を呼ばず `lib/mock.ts` を返す
-- モデルは `claude-opus-5-5`、待ち時間を短くするため `effort: "low"`。安全フィルタで断られたときは server-side fallback で別モデルに自動切り替え
+- モデルは `gemini-3.5-flash-lite`（環境変数 `GEMINI_MODEL` で変更可）。ライブラリは使わず `fetch` で REST API を直接呼ぶ
+- JSON で返させる設定（`responseMimeType`）にしている。安全フィルタで止められたり返事が空だったりしたときも1回リトライ
+- 無料枠には回数制限がある（https://aistudio.google.com/rate-limit で確認）。また無料枠では、送った内容が Google の改善に使われることがある
 
 ## 6. デプロイ（Cloudflare）
 

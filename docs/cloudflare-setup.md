@@ -10,7 +10,7 @@
 | | |
 |---|---|
 | 公開先のURL | https://rex-responsebattle.shiomizu.workers.dev |
-| AI | ダミー（`USE_MOCK=true`）。料金はかからない |
+| AI | ダミー（`USE_MOCK=true`）。Gemini の無料枠の回数は減らない |
 | 公開のしかた | 手元のPCからコマンドで出す（下の「公開する」） |
 | PRごとのお試しURL | **まだ設定していない** |
 
@@ -75,15 +75,19 @@ npm run deploy
 
 1. API キーを Cloudflare に登録する（**キーはファイルに書かない**）
    ```bash
-   npx wrangler secret put ANTHROPIC_API_KEY
+   npx wrangler secret put GEMINI_API_KEY
    ```
    キーを聞かれるので貼り付けます。
 2. `wrangler.jsonc` の `"USE_MOCK": "true"` を `"false"` に変える
 3. `npm run deploy` で公開し直す
 
-> ⚠️ 本物の AI にすると、URL を知っている人は誰でも AI を呼べて、1回のバトルごとに料金がかかります。
-> 発表が終わったら `"USE_MOCK": "true"` に戻して公開し直してください。
-> Claude Console（https://console.anthropic.com）で月の利用上限を低めにしておくと安心です。
+> ⚠️ Gemini の無料枠でお金はかかりませんが、**1分あたり・1日あたりに使える回数に上限があります**。
+> 本物の AI にすると、URL を知っている人は誰でも AI を呼べるので、使われすぎると発表中に上限に達することがあります。
+> - QR コードは、発表の場やチーム内だけで共有する
+> - 上限と使った回数は https://aistudio.google.com/rate-limit で確認できる
+> - 上限に達するとバトルが「生成に失敗しました」になる。発表の直前は、練習で使いすぎない
+> - 請求先（クレジットカード）は登録しない。登録すると有料プランになり、料金がかかることがある
+> - 発表が終わったら `"USE_MOCK": "true"` に戻して公開し直す
 
 ## 困ったとき
 
