@@ -1,5 +1,5 @@
 // このファイルは何をするか：
-// 診断（14問）の「採点」と「キャラ生成」のルール、そして「診断結果 → 分身（Avatar）」の変換を置く。
+// 診断（20問）の「採点」と「キャラ生成」のルール、そして「診断結果 → 分身（Avatar）」の変換を置く。
 // 画面からは切り離してあり、単体テスト（tests/diagnosis.test.ts）もできる。
 // 回答の配列 → 4つの軸のスコア → レスバ用のキャラ（Profile）→ バトル用の分身（Avatar）。
 //
@@ -129,10 +129,23 @@ export function calcScores(answers: number[], questions: Question[]): AxisScores
 }
 
 /** 攻撃性・打たれ強さの質問の回答（その質問が無ければ 0）を取り出す */
-function answerFor(target: "aggression" | "resilience", answers: number[], questions: Question[]): number {
-  const i = questions.findIndex((q) => q.target === target);
-  return i >= 0 ? (answers[i] ?? 0) : 0;
+/**
+ * 攻撃性・打たれ強さの「寄り具合」。その質問（4問）の点数を合計して、-1〜+1 に直す。
+ * +1 = 全部「挑発的／鉄メンタル」寄りに強く答えた、-1 = 全部「穏やか／繊細」寄りに強く答えた。
+ */
+export function traitRatio(target: "aggression" | "resilience", answers: number[], questions: Question[]): number {
+  let sum = 0;
+  let max = 0;
+  questions.forEach((q, i) => {
+    if (q.target !== target) return;
+    sum += (answers[i] ?? 0) * q.direction;
+    max += 3; // 1問あたりの最大の点数
+  });
+  return max === 0 ? 0 : sum / max;
 }
+
+/** 寄り具合（-1〜+1）がこれ以上なら「挑発的／鉄メンタル」、これ以下（のマイナス）なら「穏やか／繊細」 */
+const TRAIT_THRESHOLD = 0.5;
 
 /** 軸の文字。プラス → 前の文字（E/S/T/J）、マイナス → 後ろの文字（I/N/F/P） */
 export function axisLetter(axis: AxisKey, score: number): string {
@@ -149,17 +162,17 @@ export function typeOf(scores: AxisScores): string {
   return AXIS_KEYS.map((axis) => axisLetter(axis, scores[axis])).join("");
 }
 
-/** 攻撃性。とてもそう思う → 挑発的、全然思わない → 穏やか、その間 → 普通 */
-export function aggressionOf(value: number): Aggression {
-  if (value >= 3) return "挑発的";
-  if (value <= -3) return "穏やか";
+/** 攻撃性。寄り具合（-1〜+1）が 0.5 以上 → 挑発的、-0.5 以下 → 穏やか、その間 → 普通 */
+export function aggressionOf(ratio: number): Aggression {
+  if (ratio >= TRAIT_THRESHOLD) return "挑発的";
+  if (ratio <= -TRAIT_THRESHOLD) return "穏やか";
   return "普通";
 }
 
-/** 打たれ強さ。とてもそう思う → 鉄メンタル、全然思わない → 繊細、その間 → 普通 */
-export function resilienceOf(value: number): Resilience {
-  if (value >= 3) return "鉄メンタル";
-  if (value <= -3) return "繊細";
+/** 打たれ強さ。寄り具合（-1〜+1）が 0.5 以上 → 鉄メンタル、-0.5 以下 → 繊細、その間 → 普通 */
+export function resilienceOf(ratio: number): Resilience {
+  if (ratio >= TRAIT_THRESHOLD) return "鉄メンタル";
+  if (ratio <= -TRAIT_THRESHOLD) return "繊細";
   return "普通";
 }
 
@@ -195,8 +208,8 @@ export function diagnose(answers: number[], questions: Question[]): Profile {
     type: typeOf(scores),
     scores,
     archetype: archetypeOf(scores).name,
-    aggression: aggressionOf(answerFor("aggression", answers, questions)),
-    resilience: resilienceOf(answerFor("resilience", answers, questions)),
+    aggression: aggressionOf(traitRatio("aggression", answers, questions)),
+    resilience: resilienceOf(traitRatio("resilience", answers, questions)),
     fightingStyle: details.map((d) => d.style),
     weaknesses: details.map((d) => d.weakness),
   };
@@ -207,13 +220,12 @@ export function diagnose(answers: number[], questions: Question[]): Profile {
 
 const clamp = (n: number) => Math.min(10, Math.max(1, Math.round(n)));
 
-function profileToStats(p: Profile): Stats {
-  const aggression = { 挑発的: 1, 普通: 0, 穏やか: -1 }[p.aggression];
-  const resilience = { 鉄メンタル: 1, 普通: 0, 繊細: -1 }[p.resilience];
+// 攻撃性・打たれ強さは4問ずつあるので、3段階（挑発的／普通／穏やか）ではなく、寄り具合をそのまま細かく使う
+function profileToStats(p: Profile, traits: { aggression: number; resilience: number }): Stats {
   return {
     logic: clamp(5 + (p.scores.TF / MAX_AXIS_SCORE) * 4), // T（論理）寄りほど高い（1〜9）
-    provoke: clamp(5 + aggression * 3), // 挑発的ほど高い（2 / 5 / 8）
-    mental: clamp(5 + resilience * 3), // 鉄メンタルほど高い（2 / 5 / 8）
+    provoke: clamp(5 + traits.aggression * 4), // 挑発的ほど高い（1〜9）
+    mental: clamp(5 + traits.resilience * 4), // 鉄メンタルほど高い（1〜9）
     humor: clamp(5 - ((p.scores.SN + p.scores.JP) / (MAX_AXIS_SCORE * 2)) * 4), // N・P 寄りほど高い（1〜9）
   };
 }
@@ -236,7 +248,10 @@ export function answersToAvatar(name: string, answers: number[], questions: Ques
   return {
     name: name.trim() || "名無し",
     type: `${profile.archetype}タイプ`,
-    stats: profileToStats(profile),
+    stats: profileToStats(profile, {
+      aggression: traitRatio("aggression", answers, questions),
+      resilience: traitRatio("resilience", answers, questions),
+    }),
     tone: profileToTone(profile),
     profile,
   };

@@ -55,7 +55,7 @@ export default function TopPage() {
           </div>
           <div className="space-y-1 p-4">
             <p className="text-sm text-zinc-500">MBTI風 性格診断</p>
-            <p className="font-bold">3分でわかる、あなたの性格</p>
+            <p className="font-bold">4分でわかる、あなたの性格</p>
             <p className="text-sm text-zinc-500">4つの軸から、あなたのタイプを判定します。</p>
           </div>
         </div>
@@ -68,7 +68,7 @@ export default function TopPage() {
             診断を始める
           </button>
           <div className="flex justify-between text-sm text-zinc-500">
-            <span>約3分・{questions.length}問</span>
+            <span>約4分・{questions.length}問</span>
             <span>結果はすぐわかる</span>
           </div>
         </div>
