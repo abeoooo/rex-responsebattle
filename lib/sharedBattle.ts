@@ -11,6 +11,7 @@
 // サーバーにもブラウザにも依存しない（テストしやすいように、純粋な関数だけを置く）。
 
 import { MAX_PLAYERS, MIN_PLAYERS_TO_START, isDiscordIconUrl, parseAvatar } from "./roomRules.ts";
+import { SUMMARY_MAX } from "./summary.ts";
 import type { Avatar, Battle, PlayerIndex, Scores, Turn } from "@/types";
 
 /** スマホに渡すレスバ。avatars は battle.avatars と同じ（番号が PlayerIndex） */
@@ -75,7 +76,7 @@ export function parseSharedBattle(input: unknown): SharedBattle | null {
   if (trimmedOpening === "" || trimmedOpening.length > MAX_OPENING_LENGTH) return null;
 
   if (typeof battle !== "object" || battle === null) return null;
-  const { avatars, turns, winner } = battle as Record<string, unknown>;
+  const { avatars, turns, winner, summary } = battle as Record<string, unknown>;
 
   if (!Array.isArray(avatars) || avatars.length < MIN_PLAYERS_TO_START || avatars.length > MAX_PLAYERS) return null;
   const cleanAvatars: Avatar[] = [];
@@ -95,7 +96,13 @@ export function parseSharedBattle(input: unknown): SharedBattle | null {
 
   if (winner !== "draw" && !isPlayer(winner, cleanAvatars.length)) return null;
 
-  return { opening: trimmedOpening, battle: { avatars: cleanAvatars, turns: cleanTurns, winner } };
+  // 要約は、文字の長さだけ確かめて付ける（無い・おかしいときは付けない）
+  const cleanSummary = typeof summary === "string" && summary.trim() !== "" && summary.length <= SUMMARY_MAX + 50 ? summary.trim() : undefined;
+
+  return {
+    opening: trimmedOpening,
+    battle: { avatars: cleanAvatars, turns: cleanTurns, winner, ...(cleanSummary ? { summary: cleanSummary } : {}) },
+  };
 }
 
 /**

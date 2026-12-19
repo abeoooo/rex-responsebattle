@@ -67,6 +67,12 @@ export default function TopPage() {
           >
             診断を始める
           </button>
+          <button
+            onClick={() => router.push("/scan")}
+            className="w-full rounded-full border border-zinc-300 py-4 font-bold text-zinc-900 active:bg-zinc-100 dark:border-zinc-700 dark:text-white dark:active:bg-zinc-900"
+          >
+            QRコードを読み取る
+          </button>
           <div className="flex justify-between text-sm text-zinc-500">
             <span>約4分・{questions.length}問</span>
             <span>結果はすぐわかる</span>

@@ -75,4 +75,6 @@ export type Battle = {
   avatars: Avatar[]; // レスバに出た分身（2〜4体。番号が PlayerIndex）
   turns: Turn[]; // 発言の配列（時系列順）
   winner: PlayerIndex | "draw"; // 勝者（引き分けもあり）
+  // レスバの要約（200〜300字・AI が作る。作れなかったときは無い）。コミュニティーノートの本文に使う（lib/summary.ts）
+  summary?: string;
 };

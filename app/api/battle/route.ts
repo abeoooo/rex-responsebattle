@@ -4,6 +4,7 @@
 // - LLM（Google Gemini）を1回呼んで、発言と採点をまとめてJSONで生成させる
 // - JSONが壊れていたり、安全フィルタで止められたりしたら1回だけリトライする
 // - ダメージと勝敗は LLM ではなく lib/battle.ts で計算する
+// - レスバができたあと、LLM にもう1回頼んで要約（200〜300字・コミュニティーノートに出す）を作る（lib/summary.ts）。失敗したら要約なしで返す
 // - 環境変数 USE_MOCK=true のときは LLM を呼ばずダミーを返す
 // - できたレスバはデータベースに保存して、ほかの人のバトル画面のタイムラインに流す（lib/battleStore.ts）
 //   見本のバトル（/battle/demo）のように share: false が届いたときは保存しない
@@ -18,6 +19,7 @@ import { toPastBattle } from "@/lib/pastBattles";
 import { mockTurns, type RawTurn } from "@/lib/mock";
 import { MAX_FIGHTERS } from "@/lib/players";
 import { ROUNDS, buildUserPrompt, systemPromptFor } from "@/lib/prompt";
+import { SUMMARY_RETRY_HINT, buildSummaryPrompt, dataSummary, parseSummary, summarySystemPrompt } from "@/lib/summary";
 
 // Vercel での最大実行時間（秒）。LLM の返答待ちがあるので長めにする
 export const maxDuration = 60;
@@ -66,6 +68,9 @@ export async function POST(req: Request) {
   }));
   const battle: Battle = { avatars, turns, winner: decideWinner(turns, avatars.length) };
 
+  // ---- 3.5 レスバの要約（200〜300字）を作って付ける。作れなくてもレスバは返す ----
+  battle.summary = await makeSummary(battle);
+
   // ---- 4. ほかの人のタイムラインに流すため、保存する（返事を返したあとに裏で。失敗してもレスバはそのまま返す）----
   if (share) {
     runInBackground(saveBattle(toPastBattle(battle, opening)).catch((e) => console.error("[api/battle] 保存できませんでした:", e)));
@@ -93,7 +98,7 @@ const RETRY_WAIT_MS = [1000, 2500];
 async function generateWithRetry(avatars: Avatar[], opening: string): Promise<RawTurn[]> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return parseTurns(await callLLM(avatars, opening), avatars.length);
+      return parseTurns(await callLLM(systemPromptFor(avatars.length), buildUserPrompt(avatars, opening), 8000), avatars.length);
     } catch (e) {
       if (!(e instanceof RetryableError) || attempt >= MAX_RETRIES) throw e;
       console.warn(`[api/battle] やり直します（${attempt + 1}回目）:`, e.message);
@@ -114,8 +119,27 @@ type GeminiResponse = {
   promptFeedback?: { blockReason?: string };
 };
 
-/** Gemini API（generateContent）を呼んで、返事のテキストを返す */
-async function callLLM(avatars: Avatar[], opening: string): Promise<string> {
+/**
+ * レスバの要約を作る（AI）。字数が足りない・形がおかしいときは、「短すぎた」と伝えて作り直す（最大3回）。
+ * どれも駄目なら、発言データから作った要約を返す（要約が無いことはない）。USE_MOCK=true のときは AI を呼ばない
+ */
+async function makeSummary(battle: Battle): Promise<string> {
+  if (process.env.USE_MOCK === "true") return dataSummary(battle);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const prompt = buildSummaryPrompt(battle) + (attempt > 0 ? SUMMARY_RETRY_HINT : "");
+      const summary = parseSummary(await callLLM(summarySystemPrompt, prompt, 2000));
+      if (summary) return summary;
+      console.warn(`[api/battle] 要約の字数や形が合わないので、やり直します（${attempt + 1}回目）`);
+    } catch (e) {
+      console.error("[api/battle] 要約を作れませんでした:", e);
+    }
+  }
+  return dataSummary(battle);
+}
+
+/** Gemini API（generateContent）を呼んで、返事のテキストを返す。system は指示文、user は今回の材料、maxOutputTokens は返事の上限 */
+async function callLLM(system: string, user: string, maxOutputTokens: number): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY が設定されていません（.env.local を確認）");
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
@@ -127,11 +151,11 @@ async function callLLM(avatars: Avatar[], opening: string): Promise<string> {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, // キーはURLではなくヘッダーで送る
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPromptFor(avatars.length) }] },
-        contents: [{ role: "user", parts: [{ text: buildUserPrompt(avatars, opening) }] }],
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
         generationConfig: {
           responseMimeType: "application/json", // JSON で返させる
-          maxOutputTokens: 8000, // 20発言ぶんが途中で切れないように多めにとる
+          maxOutputTokens, // 発言の一覧（20発言）や要約が途中で切れないように多めにとる
         },
         // 口ゲンカの台本なので、嫌がらせ判定を「ひどいものだけ止める」にゆるめる
         safetySettings: [

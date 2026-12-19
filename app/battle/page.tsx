@@ -22,6 +22,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import CommunityNote from "@/components/CommunityNote";
 import { AdPostView, FillerPost, SimplePost } from "@/components/FillerPost";
 import { LeftSidebar, RightSidebar } from "@/components/DesktopSidebars";
 import FocusPost from "@/components/FocusPost";
@@ -776,6 +777,8 @@ export default function BattlePage() {
         return <ReplyPost key={i} {...postProps(i)} thread={i < last || !finished} onClick={() => go({ name: "post", index: i })} />;
       })}
       {typing}
+      {/* レスバが終わったら、最後の発言の後にコミュニティーノート風の補足を出す */}
+      {finished && liveBattle && <CommunityNote battle={liveBattle} />}
       <div ref={bottomRef} />
     </>
   );
