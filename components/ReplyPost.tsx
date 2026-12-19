@@ -1,53 +1,100 @@
 // このファイルは何をするか：
-// バトル画面の発言を「SNSの返信スレッド」風に表示する部品（黒背景向け）。
-// 左にアイコン（名前の1文字目）、右に名前・タイプ・返信先・本文・審判の点数を並べる。
-// isLast が false のときは、アイコンの下に次の発言へつながる縦線を引く。
+// バトル画面の発言を「SNSの投稿」風に表示する部品（黒背景・SNSのダークモードの配色）。
+// 左にアイコン（名前の1文字目）、右に名前・@ID・時間・返信先・本文・アクション（返信/リポスト/いいね/表示回数）。
+// thread が true のときは、アイコンの下に次の発言へつながる縦線を引く（返信スレッドの見た目）。
+// judge を渡すと、本文の下に審判のひとことを「補足情報」の枠で出す。
+// onClick を渡すと、押せる投稿になる（押すとその投稿の詳細へ進む）。
+// onProfile を渡すと、アイコンや名前を押したときにプロフィールを開ける。
+// growth（0〜1）を渡すと、いいね・リポスト・表示回数がその割合だけ出る（投稿直後は少なく、だんだん増える）。
+
+import type { MouseEvent } from "react";
+import PostActions from "@/components/PostActions";
 
 type Props = {
   name: string; // 発言した分身の名前
-  type: string; // 分身のタイプ名（名前の横に小さく出す）
-  replyTo: string | null; // 返信先の名前（最初の発言は null）
+  handle: string; // @から始まるID（例：@player1）
+  time: string; // 投稿からの時間（例：「今」「6秒」）
+  replyTo: string | null; // 返信先の @ID（なければ null）
   text: string; // 発言内容
   color: "red" | "blue"; // アイコンの色（プレイヤー1 = 赤、プレイヤー2 = 青）
-  damage: number; // この発言で相手に与えたダメージ
-  fun: number; // 審判の「面白さ」の点数（いいね数っぽく出す）
-  isLast: boolean; // スレッドの最後の発言かどうか
+  damage: number; // この発言で相手に与えたダメージ（リポスト数として出す）
+  total: number; // 審判の点数の合計（0〜30。いいね数・表示回数を作るのに使う）
+  replies: number; // この発言への返信の数
+  growth?: number; // 投稿してからの伸び具合（0〜1）。いいね・リポスト・表示回数がこの割合まで増える
+  thread: boolean; // 次の発言へつながる縦線を引くか
+  judge?: string; // 審判のひとこと（出さないときは省略）
+  onClick?: () => void; // 押したときの動き（押せない投稿なら省略）
+  onProfile?: () => void; // アイコン・名前を押したときの動き（プロフィールを開く）
+  postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
 };
 
-export default function ReplyPost({ name, type, replyTo, text, color, damage, fun, isLast }: Props) {
-  const iconColor = color === "red" ? "bg-rose-500" : "bg-sky-500";
+export default function ReplyPost({ name, handle, time, replyTo, text, color, damage, total, replies, thread, judge, onClick, onProfile, postId, growth = 1 }: Props) {
+  const iconColor = color === "red" ? "bg-[#f4212e]" : "bg-[#1d9bf0]";
+  const likes = Math.round(total * 13 * growth);
+  // アイコン・名前を押したら、投稿全体の onClick は動かさずにプロフィールを開く
+  const openProfile = onProfile
+    ? (e: MouseEvent) => {
+        e.stopPropagation();
+        onProfile();
+      }
+    : undefined;
 
   return (
-    <article className="flex gap-3">
+    <article
+      onClick={onClick}
+      className={`flex gap-3 px-4 pt-3 ${thread ? "" : "border-b border-[#2f3336] pb-3"} ${onClick ? "cursor-pointer active:bg-[#080808]" : ""}`}
+    >
       {/* 左側：アイコンと、次の発言へつながる線 */}
       <div className="flex flex-col items-center">
         <div
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold text-white ${iconColor}`}
+          onClick={openProfile}
+          className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[17px] font-bold text-white ${iconColor}`}
         >
           {name.slice(0, 1)}
         </div>
-        {!isLast && <div className="mt-1 w-0.5 flex-1 bg-zinc-700" />}
+        {thread && <div className="mt-1 w-0.5 flex-1 bg-[#333639]" />}
       </div>
 
-      {/* 右側：名前・本文・リアクション */}
-      <div className="min-w-0 flex-1 pb-5">
-        <p className="truncate text-sm">
-          <span className="font-bold text-white">{name}</span>
-          <span className="ml-1 text-zinc-500">{type}</span>
-        </p>
+      {/* 右側：名前・本文・アクション */}
+      <div className={`min-w-0 flex-1 ${thread ? "pb-3" : ""}`}>
+        <div className="flex items-start justify-between gap-2">
+          <p className="flex min-w-0 items-center gap-1 text-[15px] leading-5">
+            <span onClick={openProfile} className="cursor-pointer truncate font-bold text-[#e7e9ea] hover:underline">
+              {name}
+            </span>
+            <span className="truncate text-[#71767b]">
+              {handle} · {time}
+            </span>
+          </p>
+          <span className="shrink-0 leading-5 text-[#71767b]">⋯</span>
+        </div>
         {replyTo && (
-          <p className="text-xs text-zinc-500">
-            返信先: <span className="text-sky-400">@{replyTo}</span>
+          <p className="text-[15px] leading-5 text-[#71767b]">
+            返信先: <span className="text-[#1d9bf0]">{replyTo}</span>さん
           </p>
         )}
-        <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed text-zinc-100">{text}</p>
+        <p className="mt-0.5 whitespace-pre-wrap text-[15px] leading-5 text-[#e7e9ea]">{text}</p>
 
-        {/* リアクション欄：ダメージと、面白さの点数をいいね数っぽく表示 */}
-        <div className="mt-2 flex gap-6 text-xs text-zinc-500">
-          <span>💬</span>
-          <span className="font-bold text-rose-400">💥 {damage}</span>
-          <span>❤️ {fun}</span>
-        </div>
+        {/* 審判のひとこと（SNSの「補足情報」のような枠） */}
+        {judge && (
+          <div className="mt-3 overflow-hidden rounded-2xl border border-[#2f3336]">
+            <p className="flex items-center gap-1.5 bg-[#16181c] px-3 py-2 text-[13px] font-bold text-[#e7e9ea]">
+              <span>👨‍⚖️</span> 審判がコメントを追加しました
+            </p>
+            <p className="px-3 py-2 text-[14px] leading-5 text-[#e7e9ea]">
+              {judge}
+              <span className="ml-1 font-bold text-[#f4212e]">💥{damage}ダメージ</span>
+            </p>
+          </div>
+        )}
+
+        <PostActions
+          replies={replies}
+          reposts={Math.round(damage * growth)}
+          likes={likes}
+          views={Math.round((total * 211 + 40) * growth)}
+          postId={postId}
+        />
       </div>
     </article>
   );
