@@ -141,94 +141,42 @@ const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
 
 
 /**
- * 最初のつぶやき（1レス目）を、ふつうのタイムラインの一番上に打つ画面。
- * 下には、いつものタイムラインの投稿（関係ない人たちの投稿）を並べる。
+ * 最初のつぶやき（1レス目）を打つ欄。ホームの一番上に出す（打つ前だけ）。
  * 「ポストする」を押すと、そのつぶやきがレスバの1レス目になり、2レス目以降は AI が返す。
  */
-function OpeningTimeline({
-  name,
-  onSubmit,
-  posted,
-  error,
-  onRetry,
-}: {
-  name: string;
-  onSubmit?: (text: string) => void; // 打つ前：ポストを送る
-  posted?: string; // 打った後：自分の投稿を、タイムラインの一番上に出したままにする
-  error?: string | null; // 返事の取得に失敗したときの文
-  onRetry?: () => void;
-}) {
+function OpeningComposer({ name, onSubmit }: { name: string; onSubmit: (text: string) => void }) {
   const [text, setText] = useState("");
   const trimmed = text.trim();
   const MAX = 60;
   const ratio = Math.min(text.length / MAX, 1); // 文字数の輪（ぐるっと回る印）の割合
   const RING = 2 * Math.PI * 9; // 輪の円周（半径9）
   return (
-    <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
-      <ThemeStyle />
-      <div className="flex w-full max-w-md flex-col md:max-w-[600px] md:border-x md:border-[#2f3336]">
-        <header className="sticky top-0 z-10 flex h-[53px] items-center justify-center border-b border-[#2f3336] bg-black/65 backdrop-blur-md">
-          <span className="text-[15px] font-bold">ホーム</span>
-        </header>
-
-        {/* 打った後：自分の投稿を一番上に出したまま、相手の返事を待つ */}
-        {posted !== undefined && (
-          <>
-            <FillerPost post={{ name, handle: "@player1", icon: name.slice(0, 1), text: posted, likes: 0 }} time="いま" postId="my-opening" iconColor="bg-[#f4212e]" />
-            <div className="flex flex-col items-center gap-3 border-b border-[#2f3336] px-4 py-6 text-sm text-[#71767b]">
-              {error ? (
-                <>
-                  <p className="text-center text-[#f4212e]">{error}</p>
-                  {onRetry && (
-                    <button type="button" onClick={onRetry} className="rounded-full border border-[#536471] px-4 py-1.5 font-bold text-[#e7e9ea] active:opacity-70">
-                      もう一度
-                    </button>
-                  )}
-                </>
-              ) : (
-                <p className="animate-pulse">相手の分身が返事を考えています…</p>
-              )}
-            </div>
-          </>
-        )}
-
-        {/* 打つ前：いつものタイムラインの一番上にある、ツイート欄 */}
-        {posted === undefined && onSubmit && (
-        <div className="flex gap-3 border-b border-[#2f3336] px-4 pt-3">
-          <UserIcon handle="@player1" icon={name.slice(0, 1)} color="bg-[#f4212e]" size={40} textClass="text-base" />
-          <div className="min-w-0 flex-1 pb-3">
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              maxLength={MAX}
-              rows={2}
-              placeholder="いまどうしてる？"
-              className="w-full resize-none bg-transparent pt-2 text-[20px] leading-snug text-[#e7e9ea] outline-none placeholder:text-[#71767b]"
-            />
-            <div className="flex items-center justify-end gap-3 pt-2">
-              {/* 文字数の輪（残りが少なくなると見てわかる） */}
-              <svg viewBox="0 0 24 24" className="h-6 w-6 -rotate-90" aria-label={`${text.length}/${MAX}文字`}>
-                <circle cx="12" cy="12" r="9" fill="none" stroke="#2f3336" strokeWidth="2.5" />
-                <circle cx="12" cy="12" r="9" fill="none" stroke="#1d9bf0" strokeWidth="2.5" strokeDasharray={`${RING * ratio} ${RING}`} />
-              </svg>
-              <button
-                type="button"
-                disabled={trimmed.length === 0}
-                onClick={() => onSubmit(trimmed)}
-                className="rounded-full bg-[#1d9bf0] px-5 py-2 text-[15px] font-bold text-white active:bg-[#1a8cd8] disabled:opacity-50"
-              >
-                ポストする
-              </button>
-            </div>
-          </div>
+    <div className="flex gap-3 border-b border-[#2f3336] px-4 pt-3">
+      <UserIcon handle="@player1" icon={name.slice(0, 1)} color="bg-[#f4212e]" size={40} textClass="text-base" />
+      <div className="min-w-0 flex-1 pb-3">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={MAX}
+          rows={2}
+          placeholder="いまどうしてる？"
+          className="w-full resize-none bg-transparent pt-2 text-[20px] leading-snug text-[#e7e9ea] outline-none placeholder:text-[#71767b]"
+        />
+        <div className="flex items-center justify-end gap-3 pt-2">
+          {/* 文字数の輪（残りが少なくなると見てわかる） */}
+          <svg viewBox="0 0 24 24" className="h-6 w-6 -rotate-90" aria-label={`${text.length}/${MAX}文字`}>
+            <circle cx="12" cy="12" r="9" fill="none" stroke="#2f3336" strokeWidth="2.5" />
+            <circle cx="12" cy="12" r="9" fill="none" stroke="#1d9bf0" strokeWidth="2.5" strokeDasharray={`${RING * ratio} ${RING}`} />
+          </svg>
+          <button
+            type="button"
+            disabled={trimmed.length === 0}
+            onClick={() => onSubmit(trimmed)}
+            className="rounded-full bg-[#1d9bf0] px-5 py-2 text-[15px] font-bold text-white active:bg-[#1a8cd8] disabled:opacity-50"
+          >
+            ポストする
+          </button>
         </div>
-
-        )}
-
-        {/* ふつうのタイムラインの投稿（関係ない人たち） */}
-        {FILLER_POSTS.map((p, i) => (
-          <FillerPost key={`pre-${i}`} post={p} time={FILLER_TIMES[i] ?? "1時間"} postId={`pre-${i}`} />
-        ))}
       </div>
     </div>
   );
@@ -346,30 +294,12 @@ export default function BattlePage() {
 
   if (!avatars) return null;
 
-  // ===== 最初のつぶやきを打つ（まだ打っていないとき）：ふつうのタイムラインに打つ =====
-  if (!opening) {
-    return (
-      <OpeningTimeline
-        name={avatars[0].name}
-        onSubmit={(text) => {
-          requested.current = false; // 新しいつぶやきで、バトルを作り直す
-          setShown(0);
-          setBattle(null);
-          setOpening(text);
-        }}
-      />
-    );
-  }
-
-  // ===== 返事を待っている間（失敗したときも）：自分の投稿をタイムラインに出したまま =====
-  if (error || !battle || battle.turns.length < ROUNDS * 2) {
-    return <OpeningTimeline name={avatars[0].name} posted={opening} error={error} onRetry={fetchBattle} />;
-  }
-
-  // ===== ここからバトル表示 =====
-  const turns = battle.turns.slice(0, shown); // いま見えている発言
-  const finished = shown >= battle.turns.length;
-  const nextSpeaker = finished ? null : avatars[battle.turns[shown].speaker];
+  // ===== ここからホーム（打つ前も、打った後も、同じ画面）。バトルが届くまでは、発言はまだ無い =====
+  // 古い（レスが足りない）バトルは使わない
+  const liveBattle = battle && battle.turns.length >= ROUNDS * 2 ? battle : null;
+  const turns = (liveBattle?.turns ?? []).slice(0, shown); // いま見えている発言
+  const finished = !liveBattle || shown >= liveBattle.turns.length;
+  const nextSpeaker = liveBattle && !finished ? avatars[liveBattle.turns[shown].speaker] : null;
   const last = turns.length - 1;
 
   // 投稿からの時間。発言は TURN_INTERVAL_MS ごとに出るので、新しい順に「今」「3秒」「6秒」…とする
@@ -428,14 +358,26 @@ export default function BattlePage() {
   const openProfile = (target: Who) => go({ name: "profile", who: target });
 
   // 「〇〇さんが返信を入力中」
-  const typing = nextSpeaker && (
+  // 返事を待っている間（打ったあと、AI の返事が届くまで）も、「入力中」を出す
+  const typingName = nextSpeaker?.name ?? (opening && !liveBattle ? avatars[1]?.name : undefined);
+  const typing = typingName && (
     <p className="flex items-center gap-2 border-b border-[#2f3336] px-4 py-3 text-[13px] text-[#71767b]">
       <span className="animate-pulse text-lg leading-none">•••</span>
-      {turns.length === 0 ? `${nextSpeaker.name}さんがつぶやこうとしています` : `${nextSpeaker.name}さんが返信を入力中`}
+      {turns.length === 0 ? `${typingName}さんが返事を考えています` : `${typingName}さんが返信を入力中`}
     </p>
   );
 
   // タイムラインに出す「レスバ」：最初のつぶやきと「スレッドを表示」だけ（レスはスレッドを開くと見える）
+  // ホームで、自分の1レス目の下に出す「スレッドを表示」（1レス目の投稿そのものは、上の自分の投稿が出している）
+  const threadLink = (
+    <button onClick={() => go({ name: "thread" })} className="flex w-full items-center gap-3 border-b border-[#2f3336] px-4 py-3 text-left active:bg-[#080808]">
+      <span className="flex w-10 justify-center">
+        <span className="h-6 w-6 rounded-full bg-[#333639]" />
+      </span>
+      <span className="text-[15px] text-[#1d9bf0]">スレッドを表示</span>
+    </button>
+  );
+
   const battlePreview = turns.length > 0 && (
     <div className="border-b border-[#2f3336]">
       <ReplyPost {...postProps(0)} thread onClick={() => go({ name: "thread" })} />
@@ -578,8 +520,36 @@ export default function BattlePage() {
   const home =
     homeTab === "recommend" ? (
       <>
+        {/* 最初のつぶやき：打つ前は入力欄、打った後は自分の投稿（バトルが届いたら、下の「レス」に変わる） */}
+        {!opening ? (
+          <OpeningComposer
+            name={avatars[0].name}
+            onSubmit={(text) => {
+              requested.current = false; // 新しいつぶやきで、バトルを作り直す
+              setShown(0);
+              setBattle(null);
+              setOpening(text);
+            }}
+          />
+        ) : (
+          // 自分の1レス目は、バトルが始まっても同じ場所に残す（タイムラインの中身を変えない）
+          <FillerPost
+            post={{ name: avatars[0].name, handle: "@player1", icon: avatars[0].name.slice(0, 1), text: opening, likes: 0 }}
+            time="いま"
+            postId="my-opening"
+            iconColor="bg-[#f4212e]"
+          />
+        )}
+        {turns.length > 0 && threadLink}
+        {error && (
+          <div className="flex flex-col items-center gap-3 border-b border-[#2f3336] px-4 py-4 text-sm">
+            <p className="text-center text-[#f4212e]">{error}</p>
+            <button type="button" onClick={fetchBattle} className="rounded-full border border-[#536471] px-4 py-1.5 font-bold text-[#e7e9ea] active:opacity-70">
+              もう一度
+            </button>
+          </div>
+        )}
         {fillerPost(0)}
-        {battlePreview}
         {turns.length === 0 && typing}
         {hackzPost(0)}
         {adPost(0)}
@@ -878,7 +848,7 @@ export default function BattlePage() {
           }))}
           me={{ name: avatars[0].name, handle: HANDLES[0], color: PLAYER_BG[colorOf(0)] }}
           onMe={() => openProfile(0)}
-          finished={finished}
+          finished={!!liveBattle && finished}
           onResult={() => router.push("/winner")}
         />
         <Screen bare className="md:mx-0 md:max-w-[600px] md:border-x md:border-[#2f3336]">
