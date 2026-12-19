@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXIS_KEYS, answersToAvatar, axisDetails, diagnose } from "../lib/diagnosis.ts";
+import { AXIS_KEYS, answersToAvatar, axisDetails, diagnose, traitRatio } from "../lib/diagnosis.ts";
 import { ANSWER_CHOICES, questions } from "../data/questions.ts";
 
 // 選択肢の点数
@@ -34,8 +34,8 @@ test("記入例: INTJ／理屈屋／挑発的／繊細", () => {
     B, A, B, // S/N → +1 -3 -1 = -3（N・控えめ）
     A, D, B, // T/F → +3 +3 +1 = +7（T・強い）
     B, B, C, // J/P → +1 -1 +1 = +1（J・控えめ）
-    A, // 攻撃性 → 挑発的
-    D, // 打たれ強さ → 繊細
+    A, D, A, B, // 攻撃性 → +3 +3 +3 -1 = +8（寄り具合 8/12 → 挑発的）
+    D, A, C, B, // 打たれ強さ → -3 -3 -1 -1 = -8（寄り具合 -8/12 → 繊細）
   ];
   const result = diagnose(answers, questions);
   assert.deepEqual(result.scores, { EI: -7, SN: -3, TF: 7, JP: 1 });
@@ -63,19 +63,51 @@ test("記入例: INTJ／理屈屋／挑発的／繊細", () => {
   );
 });
 
-test("攻撃性・打たれ強さ：とても → 挑発的/鉄メンタル、やや・あまり → 普通、全然 → 穏やか/繊細", () => {
-  const withLast2 = (x: number, y: number) => diagnose([...Array(12).fill(B), x, y], questions);
-  assert.equal(withLast2(A, A).aggression, "挑発的");
-  assert.equal(withLast2(A, A).resilience, "鉄メンタル");
-  assert.equal(withLast2(B, C).aggression, "普通");
-  assert.equal(withLast2(B, C).resilience, "普通");
-  assert.equal(withLast2(D, D).aggression, "穏やか");
-  assert.equal(withLast2(D, D).resilience, "繊細");
+// 攻撃性・打たれ強さの4問に、「挑発的／鉄メンタル」寄りの点数（向きを考えた点数）で答えた回答を作る
+const withTraits = (aggr: number[], resil: number[]) => {
+  const answers = Array(questions.length).fill(B);
+  const fill = (target: "aggression" | "resilience", points: number[]) => {
+    questions.forEach((q, i) => {
+      if (q.target === target) answers[i] = points.shift()! * q.direction; // direction が -1 の質問は、逆に答える
+    });
+  };
+  fill("aggression", [...aggr]);
+  fill("resilience", [...resil]);
+  return answers;
+};
+
+test("攻撃性・打たれ強さ：4問の合計で決まる（寄り具合 0.5 以上 → 挑発的/鉄メンタル、-0.5 以下 → 穏やか/繊細）", () => {
+  const result = (aggr: number[], resil: number[]) => diagnose(withTraits(aggr, resil), questions);
+  assert.equal(result([A, A, A, A], [A, A, A, A]).aggression, "挑発的");
+  assert.equal(result([A, A, A, A], [A, A, A, A]).resilience, "鉄メンタル");
+  assert.equal(result([A, A, B, C], [A, A, B, C]).aggression, "挑発的"); // 合計 +6 → 6/12 = 0.5
+  assert.equal(result([A, B, B, C], [A, B, B, C]).aggression, "普通"); // 合計 +4 → 0.33
+  assert.equal(result([A, B, B, C], [A, B, B, C]).resilience, "普通");
+  assert.equal(result([D, D, C, B], [D, D, C, B]).aggression, "穏やか"); // 合計 -6
+  assert.equal(result([D, D, C, B], [D, D, C, B]).resilience, "繊細");
+});
+
+test("攻撃性・打たれ強さ：逆の向きの質問（direction: -1）は、点数を逆にして数える", () => {
+  // 全部「とてもそう思う」と答えると、向きが逆の質問で打ち消し合って、寄り具合は 0（普通）
+  const all = Array(questions.length).fill(A);
+  assert.equal(traitRatio("aggression", all, questions), 0);
+  assert.equal(diagnose(all, questions).aggression, "普通");
+  assert.equal(traitRatio("resilience", withTraits([A, A, A, A], [D, D, D, D]), questions), -1);
+});
+
+test("煽り力・メンタルは、攻撃性・打たれ強さの寄り具合に合わせて 1〜9 で細かく変わる", () => {
+  const stats = (aggr: number[], resil: number[]) => answersToAvatar("テスト", withTraits(aggr, resil), questions).stats;
+  assert.equal(stats([A, A, A, A], [A, A, A, A]).provoke, 9);
+  assert.equal(stats([D, D, D, D], [D, D, D, D]).mental, 1);
+  // 「挑発的」の中でも、強く答えた人ほど煽り力が高い
+  assert.ok(stats([A, A, A, A], [B, B, B, B]).provoke > stats([A, A, B, C], [B, B, B, B]).provoke);
+  assert.ok(stats([B, B, B, B], [A, A, A, A]).mental > stats([B, B, B, B], [A, A, B, C]).mental);
 });
 
 test("キャラの型（S/N × T/F）の組み合わせ", () => {
   // S/N の3問と T/F の3問を全部同じ答えにして、どちらに寄るかを決める
-  const archetypeOf = (sn: number, tf: number) => diagnose([B, B, B, sn, sn, sn, tf, tf, tf, B, B, B, B, B], questions).archetype;
+  const archetypeOf = (sn: number, tf: number) =>
+    diagnose(questions.map((q) => (q.target === "SN" ? sn : q.target === "TF" ? tf : B)), questions).archetype;
   // S/N は「S寄りの質問1問・N寄りの質問2問」なので、全部「とても」なら N、全部「全然」なら S
   assert.equal(archetypeOf(D, A), "現実派"); // S T（T/F は「T寄り2問・F寄り1問」）
   assert.equal(archetypeOf(D, D), "人情派"); // S F
@@ -85,7 +117,7 @@ test("キャラの型（S/N × T/F）の組み合わせ", () => {
 
 test("分身（Avatar）のステータスは 1〜10 に収まる", () => {
   for (const v of ANSWER_CHOICES.map((c) => c.value)) {
-    const avatar = answersToAvatar(" テスト ", Array(14).fill(v), questions);
+    const avatar = answersToAvatar(" テスト ", Array(questions.length).fill(v), questions);
     assert.equal(avatar.name, "テスト");
     for (const s of Object.values(avatar.stats) as number[]) assert.ok(s >= 1 && s <= 10, String(s));
   }
