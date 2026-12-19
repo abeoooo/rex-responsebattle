@@ -36,6 +36,15 @@ const AVATAR_HANDLES = new Set([
   "@shinpan_fan",
   "@shinya_fukurou",
   "@kuuki_yomu",
+  // 新しく足した一般のアカウント（X の初期アイコンに近い、グレーのシルエット）
+  "@nekojarashi_nou",
+  "@shinya_jisui",
+  "@toshokan_hito",
+  "@inu_sanpo",
+  "@densha_nemuri",
+  "@jitensha_tsukin",
+  "@weekend_piano",
+  "@kanyou_shokubutsu",
 ]);
 const SPECIAL_ICONS: Record<string, string> = {
   "@hackz_nakanohito_ch": "/hackz_nakanohito_icon.jpg",

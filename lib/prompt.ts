@@ -7,7 +7,7 @@ import type { Avatar } from "@/types";
 /** 何往復するか（1往復 = 2人が1回ずつ発言） */
 export const ROUNDS = 10;
 
-/** レスバのお題（ランダムで1つ選ぶ） */
+/** お題の例（いまは使っていない。お題はユーザーが1レス目のつぶやきで決める。案として残している） */
 export const TOPICS = [
   "きのこの山とたけのこの里、どっちが上か",
   "朝型と夜型、どっちが人生得か",
@@ -36,8 +36,6 @@ export const TOPICS = [
   "傘は高いのを1本買うか、ビニール傘で十分か",
 ];
 
-export const pickTopic = () => TOPICS[Math.floor(Math.random() * TOPICS.length)];
-
 /** システムプロンプト：AIの役割とルール */
 export const SYSTEM_PROMPT = `あなたは「AI分身レスバ」の脚本家 兼 審判です。
 2体のAI分身がお題について口論（レスバ）する台本を書き、各発言を審判として採点します。
@@ -45,8 +43,9 @@ export const SYSTEM_PROMPT = `あなたは「AI分身レスバ」の脚本家 �
 ルール:
 - 各分身は、与えられた「口調」と「ステータス」の個性を強く出して話す。
 - 発言は1回あたり60文字以内。相手の直前の発言に反応する。
-- speaker 0 の最初の発言は、誰かに向けた反論ではなく、お題について「○○は○○だ」と軽くつぶやいただけの一言にする（例：「たけのこの里が一番うまい」）。
+- speaker 0 の1レス目は、ユーザーが決めた「最初のつぶやき」をそのまま使う（言い換えたり作り直したりしない）。
 - speaker 1 は、そのつぶやきに必ず反対の立場で絡むところからレスバを始める（例：「いや、きのこの山のほうが上でしょ」）。同意はしない。
+- 2レス目以降の speaker 0 は、自分のつぶやきを守って、相手に言い返す。
 - 2人は最後まで、それぞれの立場（speaker 0 = つぶやいた側、speaker 1 = 反対側）を変えずに言い合う。
 - 悪口は軽いノリにとどめ、差別・下品な表現・実在の人物への攻撃は禁止。
 - 審判は各発言を logic（論理性）, counter（反論のうまさ）, fun（面白さ）で 0〜10 の整数で採点し、
@@ -60,15 +59,15 @@ function describe(avatar: Avatar, label: string) {
   ステータス: 論理力${s.logic} / 煽り力${s.provoke} / メンタル${s.mental} / ユーモア${s.humor}（各10点満点）`;
 }
 
-/** ユーザープロンプト：今回の2体とお題、出力形式 */
-export function buildUserPrompt(a: Avatar, b: Avatar, topic: string) {
+/** ユーザープロンプト：今回の2体と最初のつぶやき（1レス目）、出力形式 */
+export function buildUserPrompt(a: Avatar, b: Avatar, opening: string) {
   const total = ROUNDS * 2;
-  return `お題: ${topic}
+  return `最初のつぶやき（speaker 0 の1レス目。この文をそのまま text に入れてください）: ${opening}
 
 ${describe(a, "speaker 0")}
 ${describe(b, "speaker 1")}
 
-speaker 0 から始めて交互に、合計${total}回の発言を作ってください。
+1レス目は上のつぶやきです（採点はしてください）。2レス目は speaker 1 から始めて、交互に合計${total}回の発言を作ってください。
 次のJSON形式だけを出力してください:
 {
   "turns": [

@@ -1,5 +1,5 @@
 // このファイルは何をするか：
-// POST /api/battle — 2体の分身を受け取り、レスバ（3往復）と審判の採点を作って返す。
+// POST /api/battle — 2体の分身と「最初のつぶやき」（1レス目）を受け取り、レスバの続き（2レス目以降）と審判の採点を作って返す。
 // - LLM（Google Gemini）を1回呼んで、発言と採点をまとめてJSONで生成させる
 // - JSONが壊れていたり、安全フィルタで止められたりしたら1回だけリトライする
 // - ダメージと勝敗は LLM ではなく lib/battle.ts で計算する
@@ -10,7 +10,7 @@ import { NextResponse } from "next/server";
 import type { Avatar, Battle, PlayerIndex, Turn } from "@/types";
 import { calcDamage, decideWinner, opponentOf } from "@/lib/battle";
 import { mockTurns, type RawTurn } from "@/lib/mock";
-import { ROUNDS, SYSTEM_PROMPT, buildUserPrompt, pickTopic } from "@/lib/prompt";
+import { ROUNDS, SYSTEM_PROMPT, buildUserPrompt } from "@/lib/prompt";
 
 // Vercel での最大実行時間（秒）。LLM の返答待ちがあるので長めにする
 export const maxDuration = 60;
@@ -21,12 +21,17 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 export async function POST(req: Request) {
   // ---- 1. リクエストの中身をチェック ----
   let avatars: [Avatar, Avatar];
+  let opening: string;
   try {
     const body = await req.json();
     if (!Array.isArray(body?.avatars) || body.avatars.length !== 2) throw new Error();
     avatars = body.avatars as [Avatar, Avatar];
+    opening = typeof body?.opening === "string" ? body.opening.trim() : "";
   } catch {
     return NextResponse.json({ error: "avatars（2体の分身）を送ってください" }, { status: 400 });
+  }
+  if (opening.length < 1 || opening.length > 60) {
+    return NextResponse.json({ error: "最初のつぶやきは1〜60文字で入力してください" }, { status: 400 });
   }
 
   // ---- 2. 発言と採点を用意（モック or LLM）----
@@ -36,8 +41,10 @@ export async function POST(req: Request) {
       await new Promise((r) => setTimeout(r, 800)); // 本物っぽく少し待つ
       rawTurns = mockTurns();
     } else {
-      rawTurns = await generateWithRetry(avatars);
+      rawTurns = await generateWithRetry(avatars, opening);
     }
+    // 1レス目は、ユーザーが打ったつぶやきをそのまま使う（speaker 0 = 自分の分身）
+    rawTurns[0] = { ...rawTurns[0], speaker: 0, text: opening };
   } catch (e) {
     console.error("[api/battle]", e);
     return NextResponse.json({ error: "レスバの生成に失敗しました。もう一度試してください。" }, { status: 500 });
@@ -53,14 +60,13 @@ export async function POST(req: Request) {
 }
 
 /** LLM を呼び、JSONが壊れていたら1回だけやり直す */
-async function generateWithRetry(avatars: [Avatar, Avatar]): Promise<RawTurn[]> {
-  const topic = pickTopic();
+async function generateWithRetry(avatars: [Avatar, Avatar], opening: string): Promise<RawTurn[]> {
   try {
-    return parseTurns(await callLLM(avatars, topic));
+    return parseTurns(await callLLM(avatars, opening));
   } catch (e) {
     if (!(e instanceof RetryableError)) throw e; // APIキー間違いなどはやり直しても同じなのでリトライしない
     console.warn("[api/battle] やり直します:", e.message);
-    return parseTurns(await callLLM(avatars, topic));
+    return parseTurns(await callLLM(avatars, opening));
   }
 }
 
@@ -74,7 +80,7 @@ type GeminiResponse = {
 };
 
 /** Gemini API（generateContent）を呼んで、返事のテキストを返す */
-async function callLLM(avatars: [Avatar, Avatar], topic: string): Promise<string> {
+async function callLLM(avatars: [Avatar, Avatar], opening: string): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY が設定されていません（.env.local を確認）");
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
@@ -85,7 +91,7 @@ async function callLLM(avatars: [Avatar, Avatar], topic: string): Promise<string
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, // キーはURLではなくヘッダーで送る
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: buildUserPrompt(avatars[0], avatars[1], topic) }] }],
+      contents: [{ role: "user", parts: [{ text: buildUserPrompt(avatars[0], avatars[1], opening) }] }],
       generationConfig: {
         responseMimeType: "application/json", // JSON で返させる
         maxOutputTokens: 8000, // 20発言ぶんが途中で切れないように多めにとる

@@ -7,9 +7,8 @@
 const LIGHT_CSS = `
 @media (prefers-color-scheme: light) {
   .theme-auto { background-color: #ffffff !important; color: #0f1419 !important; }
-  .theme-auto [class*="bg-black"] { background-color: #ffffff !important; }
-  .theme-auto [class*="bg-[#080808]"], .theme-auto [class*="bg-[#181818]"] { background-color: #f7f9f9 !important; }
-  .theme-auto [class*="bg-[#202327]"] { background-color: #eff3f4 !important; }
+  .theme-auto [class*="bg-black"], .theme-auto header, .theme-auto nav { background-color: #ffffff !important; backdrop-filter: none !important; }
+  .theme-auto [class*="bg-[#080808]"], .theme-auto [class*="bg-[#181818]"], .theme-auto [class*="bg-[#202327]"] { background-color: #ffffff !important; }
   .theme-auto [class*="bg-[#2f3336]"] { background-color: #cfd9de !important; }
   .theme-auto [class*="text-[#e7e9ea]"], .theme-auto [class*="text-zinc-100"] { color: #0f1419 !important; }
   .theme-auto [class*="text-[#71767b]"], .theme-auto [class*="text-zinc-"] { color: #536471 !important; }

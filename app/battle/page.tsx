@@ -13,9 +13,8 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Button from "@/components/Button";
 import { AdPostView, FillerPost, SimplePost } from "@/components/FillerPost";
 import { LeftSidebar, RightSidebar } from "@/components/DesktopSidebars";
 import FocusPost from "@/components/FocusPost";
@@ -137,19 +136,104 @@ const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
   search: "explore",
 };
 
-// 読み込み中・エラーのときの黒背景（いつもの Screen に入れる）
-function DarkScreen({ children }: { children: ReactNode }) {
+
+/**
+ * 最初のつぶやき（1レス目）を、ふつうのタイムラインの一番上に打つ画面。
+ * 下には、いつものタイムラインの投稿（関係ない人たちの投稿）を並べる。
+ * 「ポストする」を押すと、そのつぶやきがレスバの1レス目になり、2レス目以降は AI が返す。
+ */
+function OpeningTimeline({
+  name,
+  onSubmit,
+  posted,
+  error,
+  onRetry,
+}: {
+  name: string;
+  onSubmit?: (text: string) => void; // 打つ前：ポストを送る
+  posted?: string; // 打った後：自分の投稿を、タイムラインの一番上に出したままにする
+  error?: string | null; // 返事の取得に失敗したときの文
+  onRetry?: () => void;
+}) {
+  const [text, setText] = useState("");
+  const trimmed = text.trim();
+  const MAX = 60;
+  const ratio = Math.min(text.length / MAX, 1); // 文字数の輪（ぐるっと回る印）の割合
+  const RING = 2 * Math.PI * 9; // 輪の円周（半径9）
   return (
-    <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea]">
+    <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
       <ThemeStyle />
-      <Screen>{children}</Screen>
+      <div className="flex w-full max-w-md flex-col md:max-w-[600px] md:border-x md:border-[#2f3336]">
+        <header className="sticky top-0 z-10 flex h-[53px] items-center justify-center border-b border-[#2f3336] bg-black/65 backdrop-blur-md">
+          <span className="text-[15px] font-bold">ホーム</span>
+        </header>
+
+        {/* 打った後：自分の投稿を一番上に出したまま、相手の返事を待つ */}
+        {posted !== undefined && (
+          <>
+            <FillerPost post={{ name, handle: "@player1", icon: name.slice(0, 1), text: posted, likes: 0 }} time="いま" postId="my-opening" iconColor="bg-[#f4212e]" />
+            <div className="flex flex-col items-center gap-3 border-b border-[#2f3336] px-4 py-6 text-sm text-[#71767b]">
+              {error ? (
+                <>
+                  <p className="text-center text-[#f4212e]">{error}</p>
+                  {onRetry && (
+                    <button type="button" onClick={onRetry} className="rounded-full border border-[#536471] px-4 py-1.5 font-bold text-[#e7e9ea] active:opacity-70">
+                      もう一度
+                    </button>
+                  )}
+                </>
+              ) : (
+                <p className="animate-pulse">相手の分身が返事を考えています…</p>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* 打つ前：いつものタイムラインの一番上にある、ツイート欄 */}
+        {posted === undefined && onSubmit && (
+        <div className="flex gap-3 border-b border-[#2f3336] px-4 pt-3">
+          <UserIcon handle="@player1" icon={name.slice(0, 1)} color="bg-[#f4212e]" size={40} textClass="text-base" />
+          <div className="min-w-0 flex-1 pb-3">
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              maxLength={MAX}
+              rows={2}
+              placeholder="いまどうしてる？"
+              className="w-full resize-none bg-transparent pt-2 text-[20px] leading-snug text-[#e7e9ea] outline-none placeholder:text-[#71767b]"
+            />
+            <div className="flex items-center justify-end gap-3 pt-2">
+              {/* 文字数の輪（残りが少なくなると見てわかる） */}
+              <svg viewBox="0 0 24 24" className="h-6 w-6 -rotate-90" aria-label={`${text.length}/${MAX}文字`}>
+                <circle cx="12" cy="12" r="9" fill="none" stroke="#2f3336" strokeWidth="2.5" />
+                <circle cx="12" cy="12" r="9" fill="none" stroke="#1d9bf0" strokeWidth="2.5" strokeDasharray={`${RING * ratio} ${RING}`} />
+              </svg>
+              <button
+                type="button"
+                disabled={trimmed.length === 0}
+                onClick={() => onSubmit(trimmed)}
+                className="rounded-full bg-[#1d9bf0] px-5 py-2 text-[15px] font-bold text-white active:bg-[#1a8cd8] disabled:opacity-50"
+              >
+                ポストする
+              </button>
+            </div>
+          </div>
+        </div>
+
+        )}
+
+        {/* ふつうのタイムラインの投稿（関係ない人たち） */}
+        {FILLER_POSTS.map((p, i) => (
+          <FillerPost key={`pre-${i}`} post={p} time={FILLER_TIMES[i] ?? "1時間"} postId={`pre-${i}`} />
+        ))}
+      </div>
     </div>
   );
 }
 
 export default function BattlePage() {
   const router = useRouter();
-  const { avatars, battle, loaded, setBattle } = useGame();
+  const { avatars, opening, battle, loaded, setOpening, setBattle } = useGame();
   const [error, setError] = useState<string | null>(null);
   // 過去にレスバをしたアカウント（タイムラインに流す）。取れなくても画面は普通に出す
   const [pastAccounts, setPastAccounts] = useState<{ name: string; type: string; discordName: string | null }[]>([]);
@@ -182,13 +266,13 @@ export default function BattlePage() {
 
   // バトルを API から取得
   const fetchBattle = useCallback(async () => {
-    if (!avatars) return;
+    if (!avatars || !opening) return;
     setError(null);
     try {
       const res = await fetch("/api/battle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatars }),
+        body: JSON.stringify({ avatars, opening }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "エラーが発生しました");
@@ -197,7 +281,7 @@ export default function BattlePage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "エラーが発生しました");
     }
-  }, [avatars, setBattle]);
+  }, [avatars, opening, setBattle]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -205,12 +289,13 @@ export default function BattlePage() {
       router.replace("/");
       return;
     }
+    if (!opening) return; // 最初のつぶやきを打つまでは作らない（打つ画面を出す）
     // まだバトルがない、または前の設定（レスが少ないとき）に作ったバトルが残っていたら、作り直す
     if ((!battle || battle.turns.length < ROUNDS * 2) && !requested.current) {
       requested.current = true; // 二重に呼ばないようにする
       fetchBattle();
     }
-  }, [loaded, avatars, battle, fetchBattle, router]);
+  }, [loaded, avatars, opening, battle, fetchBattle, router]);
 
   // 発言を1つずつ表示（最初のつぶやきだけ出して、スレッドが開かれるまでは続きを出さない）
   useEffect(() => {
@@ -256,28 +341,24 @@ export default function BattlePage() {
 
   if (!avatars) return null;
 
-  // ===== エラー =====
-  if (error) {
+  // ===== 最初のつぶやきを打つ（まだ打っていないとき）：ふつうのタイムラインに打つ =====
+  if (!opening) {
     return (
-      <DarkScreen>
-        <p className="text-center text-[#f4212e]">{error}</p>
-        <Button variant="secondary" onClick={fetchBattle}>
-          もう一度
-        </Button>
-      </DarkScreen>
+      <OpeningTimeline
+        name={avatars[0].name}
+        onSubmit={(text) => {
+          requested.current = false; // 新しいつぶやきで、バトルを作り直す
+          setShown(0);
+          setBattle(null);
+          setOpening(text);
+        }}
+      />
     );
   }
 
-  // ===== 読み込み中（古いバトルを作り直している間も） =====
-  if (!battle || battle.turns.length < ROUNDS * 2) {
-    return (
-      <DarkScreen>
-        <div className="flex flex-1 flex-col items-center justify-center gap-3">
-          <p className="animate-pulse text-5xl">💬</p>
-          <p className="font-bold">分身たちが口論の準備中…</p>
-        </div>
-      </DarkScreen>
-    );
+  // ===== 返事を待っている間（失敗したときも）：自分の投稿をタイムラインに出したまま =====
+  if (error || !battle || battle.turns.length < ROUNDS * 2) {
+    return <OpeningTimeline name={avatars[0].name} posted={opening} error={error} onRetry={fetchBattle} />;
   }
 
   // ===== ここからバトル表示 =====
