@@ -1,12 +1,11 @@
 // このファイルは何をするか：
 // POST /api/battle — 2体の分身を受け取り、レスバ（3往復）と審判の採点を作って返す。
-// - LLM（Claude）を1回呼んで、発言と採点をまとめてJSONで生成させる
-// - JSONが壊れていたら1回だけリトライする
+// - LLM（Google Gemini）を1回呼んで、発言と採点をまとめてJSONで生成させる
+// - JSONが壊れていたり、安全フィルタで止められたりしたら1回だけリトライする
 // - ダメージと勝敗は LLM ではなく lib/battle.ts で計算する
 // - 環境変数 USE_MOCK=true のときは LLM を呼ばずダミーを返す
 // APIキーはサーバー側（このファイル）でだけ使う。ブラウザ側のコードに書かないこと！
 
-import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import type { Avatar, Battle, PlayerIndex, Turn } from "@/types";
 import { calcDamage, decideWinner, opponentOf } from "@/lib/battle";
@@ -16,7 +15,8 @@ import { ROUNDS, SYSTEM_PROMPT, buildUserPrompt, pickTopic } from "@/lib/prompt"
 // Vercel での最大実行時間（秒）。LLM の返答待ちがあるので長めにする
 export const maxDuration = 60;
 
-const MODEL = "claude-opus-5-5";
+// 使うモデル。環境変数 GEMINI_MODEL で変えられる（例：gemini-3.6-flash）
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 export async function POST(req: Request) {
   // ---- 1. リクエストの中身をチェック ----
@@ -58,59 +58,83 @@ async function generateWithRetry(avatars: [Avatar, Avatar]): Promise<RawTurn[]> 
   try {
     return parseTurns(await callLLM(avatars, topic));
   } catch (e) {
-    if (!(e instanceof InvalidJsonError)) throw e; // 通信エラーなどはリトライしない（SDKが自動で再試行済み）
-    console.warn("[api/battle] JSONが壊れていたのでリトライします:", e.message);
+    if (!(e instanceof RetryableError)) throw e; // APIキー間違いなどはやり直しても同じなのでリトライしない
+    console.warn("[api/battle] やり直します:", e.message);
     return parseTurns(await callLLM(avatars, topic));
   }
 }
 
+/** 1回やり直せば直るかもしれないエラー（JSONが壊れている・安全フィルタで止められた） */
+class RetryableError extends Error {}
+
+/** Gemini の返事のうち、使うところだけの形 */
+type GeminiResponse = {
+  candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+};
+
+/** Gemini API（generateContent）を呼んで、返事のテキストを返す */
 async function callLLM(avatars: [Avatar, Avatar], topic: string): Promise<string> {
-  // APIキーは環境変数 ANTHROPIC_API_KEY から自動で読まれる
-  const client = new Anthropic();
-  const response = await client.beta.messages.create({
-    model: MODEL,
-    max_tokens: 4000,
-    output_config: { effort: "low" }, // 速さ優先（待ち時間を短くする）
-    // 安全フィルタで断られたとき、サーバー側で別モデルに自動で切り替える
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    system: SYSTEM_PROMPT,
-    messages: [{ role: "user", content: buildUserPrompt(avatars[0], avatars[1], topic) }],
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("GEMINI_API_KEY が設定されていません（.env.local を確認）");
+  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, // キーはURLではなくヘッダーで送る
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: "user", parts: [{ text: buildUserPrompt(avatars[0], avatars[1], topic) }] }],
+      generationConfig: {
+        responseMimeType: "application/json", // JSON で返させる
+        maxOutputTokens: 4000,
+      },
+      // 口ゲンカの台本なので、嫌がらせ判定を「ひどいものだけ止める」にゆるめる
+      safetySettings: [
+        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
+        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
+      ],
+    }),
   });
 
-  if (response.stop_reason === "refusal") {
-    throw new Error("LLMに生成を断られました");
+  if (!res.ok) {
+    throw new Error(`Gemini API エラー ${res.status}: ${(await res.text()).slice(0, 300)}`);
   }
-  return response.content
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .join("");
+
+  const data = (await res.json()) as GeminiResponse;
+  if (data.promptFeedback?.blockReason) {
+    throw new RetryableError(`安全フィルタで止められました（${data.promptFeedback.blockReason}）`);
+  }
+  const candidate = data.candidates?.[0];
+  const text = candidate?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+  if (!text) throw new RetryableError(`返事が空でした（finishReason: ${candidate?.finishReason}）`);
+  return text;
 }
 
-class InvalidJsonError extends Error {}
-
-/** LLM の返答テキストを RawTurn[] に変換。形がおかしければ InvalidJsonError を投げる */
+/** LLM の返答テキストを RawTurn[] に変換。形がおかしければ RetryableError を投げる */
 function parseTurns(text: string): RawTurn[] {
   // 前後に余計な文字があっても { ... } の部分だけ取り出す
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
-  if (start === -1 || end === -1) throw new InvalidJsonError("JSONが見つかりません");
+  if (start === -1 || end === -1) throw new RetryableError("JSONが見つかりません");
 
   let data: unknown;
   try {
     data = JSON.parse(text.slice(start, end + 1));
   } catch {
-    throw new InvalidJsonError("JSON.parse に失敗");
+    throw new RetryableError("JSON.parse に失敗");
   }
 
   const turns = (data as { turns?: unknown })?.turns;
   if (!Array.isArray(turns) || turns.length < ROUNDS * 2) {
-    throw new InvalidJsonError("turns の数が足りません");
+    throw new RetryableError("turns の数が足りません");
   }
 
   const score = (v: unknown) => Math.min(10, Math.max(0, Math.round(Number(v) || 0)));
 
   return turns.slice(0, ROUNDS * 2).map((t, i) => {
-    if (typeof t?.text !== "string") throw new InvalidJsonError(`turns[${i}].text がありません`);
+    if (typeof t?.text !== "string") throw new RetryableError(`turns[${i}].text がありません`);
     return {
       speaker: (i % 2) as PlayerIndex, // 交互に話す前提で、番号はコード側で決める
       text: t.text,
