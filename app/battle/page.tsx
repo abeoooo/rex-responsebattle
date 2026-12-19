@@ -116,12 +116,13 @@ const HOME_TABS: { key: HomeTab; label: string }[] = [
 // SNSアプリっぽい文字（パソコン・スマホに最初から入っている文字を使う）
 const SNS_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "Hiragino Sans", "Noto Sans JP", sans-serif';
 // 下のナビゲーション（左から ホーム・見つける・通知・メッセージ・プロフィール）。icon は SVG の線の形
-const NAV: { view: "home" | "explore" | "notifications" | "messages" | "profile"; label: string; icon: string }[] = [
+const NAV: { view: "home" | "explore" | "notifications" | "messages" | "profile" | "board"; label: string; icon: string }[] = [
   { view: "home", label: "ホーム", icon: "M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" },
   { view: "explore", label: "見つける", icon: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" },
   { view: "notifications", label: "通知", icon: "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" },
   { view: "messages", label: "メッセージ", icon: "M3 6h18v12H3zM3 6l9 7 9-7" },
   { view: "profile", label: "プロフィール", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" },
+  { view: "board", label: "掲示板", icon: "M4 5h16v11H8l-4 4z" }, // 押すと /thread（掲示板）へ移る。画面の切り替えではない
 ];
 // いまの画面のとき、下のナビゲーションのどれを光らせるか
 const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
@@ -750,7 +751,13 @@ export default function BattlePage() {
 
   const title = TAB_TITLES[view.name];
   const unread = view.name === "notifications" ? 0 : notifCount - seenNotifs; // まだ見ていない通知の数
-  const openNav = (n: (typeof NAV)[number]["view"]) => go(n === "profile" ? { name: "profile", who: 0 } : { name: n });
+  const openNav = (n: (typeof NAV)[number]["view"]) => {
+    if (n === "board") {
+      router.push("/thread");
+      return;
+    }
+    go(n === "profile" ? { name: "profile", who: 0 } : { name: n });
+  };
   // パソコンの右の列に出すトレンド（1位は #レスバ）とおすすめユーザー
   const sideTrends = [{ category: "いま話題・トレンド", name: "#レスバ", posts: `${(turns.length * 1234 + 8000).toLocaleString()}件のポスト` }, ...FOR_YOU_TRENDS].slice(0, 5);
   const sideUsers = [
@@ -878,8 +885,8 @@ export default function BattlePage() {
             )}
           </div>
 
-          {/* 下に固定するナビゲーション（ホーム・見つける・通知・メッセージ・プロフィール）。スマホだけ（パソコンは左の列） */}
-          <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto grid h-[53px] w-full max-w-md grid-cols-5 border-t border-[#2f3336] bg-black/85 backdrop-blur-md md:hidden">
+          {/* 下に固定するナビゲーション（ホーム・見つける・通知・メッセージ・プロフィール・掲示板）。スマホだけ（パソコンは左の列） */}
+          <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto grid h-[53px] w-full max-w-md grid-cols-6 border-t border-[#2f3336] bg-black/85 backdrop-blur-md md:hidden">
             {NAV.map((n) => {
               const active = NAV_OF[view.name] === n.view;
               return (
