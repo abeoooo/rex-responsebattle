@@ -1,0 +1,84 @@
+# このファイルは何をするか：
+# PR の作成・マージ・レビュー（Approve / 修正依頼 / コメント）を Discord のチャンネルに日本語で通知する。
+# Discord の Webhook URL は、リポジトリの Secrets に DISCORD_WEBHOOK_URL という名前で登録しておく（コードには書かない）。
+# 未登録のときは何もせずに終わるので、CI が ❌ になることはない。
+
+name: Discord PR通知
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, closed]
+  pull_request_review:
+    types: [submitted]
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Discordに送信
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          TITLE: ${{ github.event.pull_request.title }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          URL: ${{ github.event.pull_request.html_url }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          REVIEW_STATE: ${{ github.event.review.state }}
+          REVIEW_URL: ${{ github.event.review.html_url }}
+          ACTOR: ${{ github.event.sender.login }}
+          AVATAR: ${{ github.event.sender.avatar_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "DISCORD_WEBHOOK_URL が未設定なのでスキップ"
+            exit 0
+          fi
+
+          LINK="$URL"
+          case "$EVENT:$ACTION" in
+            pull_request:opened)
+              if [ "$DRAFT" = "true" ]; then LABEL="📝 Draft PRが作成されました"; COLOR=9807270
+              else LABEL="🆕 PRが作成されました"; COLOR=3447003; fi ;;
+            pull_request:reopened)
+              LABEL="🔄 PRが再オープンされました"; COLOR=3447003 ;;
+            pull_request:ready_for_review)
+              LABEL="👀 レビュー待ちになりました"; COLOR=16776960 ;;
+            pull_request:closed)
+              if [ "$MERGED" = "true" ]; then LABEL="🎉 マージされました"; COLOR=10181046
+              else LABEL="🚫 マージせずクローズされました"; COLOR=9807270; fi ;;
+            pull_request_review:submitted)
+              LINK="${REVIEW_URL:-$URL}"
+              case "$REVIEW_STATE" in
+                approved)          LABEL="✅ Approveされました"; COLOR=5763719 ;;
+                changes_requested) LABEL="✏️ 修正依頼が来ました"; COLOR=15548997 ;;
+                *)                 LABEL="💬 レビューコメントが付きました"; COLOR=9807270 ;;
+              esac ;;
+            *) exit 0 ;;
+          esac
+
+          jq -n \
+            --arg label "$LABEL" \
+            --arg title "#$NUMBER $TITLE" \
+            --arg url "$LINK" \
+            --arg branch "\`$HEAD\` → \`$BASE\`" \
+            --arg actor "$ACTOR" \
+            --arg avatar "$AVATAR" \
+            --arg repo "$REPO" \
+            --argjson color "$COLOR" \
+            '{
+              username: "GitHub",
+              allowed_mentions: { parse: [] },
+              embeds: [{
+                title: ($title | .[0:250]),
+                url: $url,
+                description: ($label + "\n" + $branch),
+                color: $color,
+                author: { name: $actor, icon_url: $avatar },
+                footer: { text: $repo }
+              }]
+            }' \
+          | curl -sS --fail -H "Content-Type: application/json" -d @- "$WEBHOOK"
