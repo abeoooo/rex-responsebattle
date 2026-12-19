@@ -13,6 +13,12 @@ import type { Avatar, PlayerIndex, Scores, Turn } from "@/types";
 export const MAX_HP = 100;
 
 /**
+ * ダメージの大きさの調整。1人あたり10回ほど言い返されても、ふつうはHPが残るくらいにする（0.3 = 3割）。
+ * レスバを3往復から10往復（20発言）に増やしたとき、これが無いと全員のHPが0になって、ほぼ毎回引き分けになっていた
+ */
+export const DAMAGE_SCALE = 0.3;
+
+/**
  * 攻撃側の倍率：論理力・煽り力・ユーモアの合計で決まる（0.6〜1.5）
  * ステータス合計 3 → 0.6、30 → 1.5
  */
@@ -29,11 +35,11 @@ export function mentalFactor(defender: Avatar): number {
 }
 
 /**
- * ダメージ = 審判の点数（合計 0〜30） × 攻撃側の倍率 ÷ 防御側のメンタル係数
+ * ダメージ = 審判の点数（合計 0〜30） × 攻撃側の倍率 ÷ 防御側のメンタル係数 × DAMAGE_SCALE
  */
 export function calcDamage(scores: Scores, attacker: Avatar, defender: Avatar): number {
   const total = scores.logic + scores.counter + scores.fun;
-  return Math.max(0, Math.round((total * attackMultiplier(attacker)) / mentalFactor(defender)));
+  return Math.max(0, Math.round(((total * attackMultiplier(attacker)) / mentalFactor(defender)) * DAMAGE_SCALE));
 }
 
 /** 1対1のときの、相手のプレイヤー番号 */
