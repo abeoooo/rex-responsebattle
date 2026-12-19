@@ -22,7 +22,9 @@ export async function GET(req: Request) {
   const authorizeUrl = new URL("https://discord.com/oauth2/authorize");
   authorizeUrl.searchParams.set("response_type", "code");
   authorizeUrl.searchParams.set("client_id", config.clientId);
-  authorizeUrl.searchParams.set("scope", "identify"); // 名前とアイコンだけ（メールアドレスなどは取らない）
+  // identify … 名前・アイコンなどのプロフィール / connections … 連携しているサービスの一覧（性格を推測する材料にする）
+  // メールアドレスや、入っているサーバーの一覧は頼まない
+  authorizeUrl.searchParams.set("scope", "identify connections");
   authorizeUrl.searchParams.set("redirect_uri", callbackUrl(req));
   authorizeUrl.searchParams.set("state", await signOAuthState(next, config.clientSecret));
   authorizeUrl.searchParams.set("prompt", "none"); // 前に許可した人は、許可の画面を飛ばす（アプリ用のリンクでは consent に変える）
