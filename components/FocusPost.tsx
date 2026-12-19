@@ -8,6 +8,7 @@
 
 import PostActions from "@/components/PostActions";
 import { useInteractions } from "@/components/PostInteractions";
+import UserIcon from "@/components/UserIcon";
 import RollingNumber from "@/components/RollingNumber";
 
 type Props = {
@@ -22,12 +23,13 @@ type Props = {
   replies: number; // 返信の数
   onProfile?: () => void; // アイコン・名前を押したときの動き（プロフィールを開く）
   postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
+  fullLikes?: number; // 伸びきったときのいいね数（components/likes.ts で計算。省略すると 点数の合計×13）
   growth?: number; // 投稿してからの伸び具合（0〜1）。いいね・リポスト・表示回数がこの割合まで増える
 };
 
-export default function FocusPost({ name, handle, color, replyTo, text, timeLabel, damage, total, replies, onProfile, postId, growth = 1 }: Props) {
+export default function FocusPost({ name, handle, color, replyTo, text, timeLabel, damage, total, replies, onProfile, postId, fullLikes, growth = 1 }: Props) {
   const iconColor = color === "red" ? "bg-[#f4212e]" : "bg-[#1d9bf0]";
-  const likes = Math.round(total * 13 * growth);
+  const likes = Math.round((fullLikes ?? total * 13) * growth);
   const views = Math.round((total * 211 + 40) * growth);
   const reposts = Math.round(damage * growth);
   // 自分がいいね・リポストしていたら、上の「件のいいね」なども1つ増やして出す
@@ -38,9 +40,7 @@ export default function FocusPost({ name, handle, color, replyTo, text, timeLabe
   return (
     <article className="border-b border-[#2f3336] px-4 pt-3">
       <div onClick={onProfile} className={`flex items-center gap-3 ${onProfile ? "cursor-pointer" : ""}`}>
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[17px] font-bold text-white ${iconColor}`}>
-          {name.slice(0, 1)}
-        </div>
+        <UserIcon handle={handle} icon={name.slice(0, 1)} color={iconColor} textClass="text-[17px]" />
         <div className="min-w-0 flex-1 leading-5">
           <p className="truncate text-[15px] font-bold text-[#e7e9ea]">{name}</p>
           <p className="truncate text-[15px] text-[#71767b]">{handle}</p>

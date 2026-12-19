@@ -3,6 +3,7 @@
 // 審判が分身の発言を引用して、ツッコミ・点数・ダメージをつぶやく見た目にする。
 
 import PostActions from "@/components/PostActions";
+import UserIcon from "@/components/UserIcon";
 import type { Scores } from "@/types";
 
 type Props = {
@@ -24,16 +25,15 @@ export default function JudgePost({ time, comment, scores, damage, quotedName, q
 
   return (
     <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
-      <div
+      <UserIcon
+        handle="@judge"
+        icon="👨‍⚖️"
         onClick={(e) => {
           if (!onProfile) return;
           e.stopPropagation();
           onProfile();
         }}
-        className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#333639] text-xl"
-      >
-        👨‍⚖️
-      </div>
+      />
 
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
@@ -59,9 +59,7 @@ export default function JudgePost({ time, comment, scores, damage, quotedName, q
         {/* 引用した発言 */}
         <div className="mt-2 rounded-2xl border border-[#2f3336] px-3 py-2.5">
           <p className="flex items-center gap-1 truncate text-[13px]">
-            <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${iconColor}`}>
-              {quotedName.slice(0, 1)}
-            </span>
+            <UserIcon handle={quotedHandle} icon={quotedName.slice(0, 1)} color={iconColor} size={20} textClass="text-[10px]" />
             <span className="truncate font-bold">{quotedName}</span>
             <span className="truncate text-[#71767b]">{quotedHandle}</span>
           </p>

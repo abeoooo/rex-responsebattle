@@ -3,12 +3,14 @@
 // データは components/timelineFillers.ts にある。
 // SimplePost は、観客や審判の返信など「アイコンが絵文字のふつうの投稿」に使う。
 // onProfile を渡すとアイコン・名前からプロフィールを開け、postId を渡すといいね・リポストを自分で押せる。
+// 投稿のデータに iconUrl があればアイコンを画像に、video があれば動画のカードを出す。
 
 "use client";
 
-import type { MouseEvent, ReactNode } from "react";
+import type { MouseEvent } from "react";
 
 import PostActions from "@/components/PostActions";
+import UserIcon from "@/components/UserIcon";
 import type { AdPost, FillerPost as FillerPostData } from "@/components/timelineFillers";
 
 /** アイコン・名前を押したとき、投稿全体の動きは止めてプロフィールを開く */
@@ -20,16 +22,9 @@ const profileClick = (onProfile?: () => void) =>
       }
     : undefined;
 
-/** 絵文字の丸いアイコン（押せる） */
-function EmojiIcon({ icon, onProfile, color = "bg-[#333639] text-xl" }: { icon: ReactNode; onProfile?: () => void; color?: string }) {
-  return (
-    <div
-      onClick={profileClick(onProfile)}
-      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${color} ${onProfile ? "cursor-pointer" : ""}`}
-    >
-      {icon}
-    </div>
-  );
+/** 丸いアイコン（押せる）。@ID のアイコン画像があれば画像、なければ絵文字 */
+function EmojiIcon({ icon, handle, onProfile, color = "bg-[#333639]" }: { icon: string; handle?: string; onProfile?: () => void; color?: string }) {
+  return <UserIcon handle={handle} icon={icon} color={color} textClass={color.includes("text-") ? "" : "text-xl"} onClick={profileClick(onProfile)} />;
 }
 
 /** ふつうの投稿 */
@@ -48,7 +43,7 @@ export function FillerPost({
 }) {
   return (
     <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
-      <EmojiIcon icon={post.icon} onProfile={onProfile} color={iconColor} />
+      <EmojiIcon icon={post.icon} handle={post.handle} onProfile={onProfile} color={iconColor} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-[15px]">
           <span onClick={profileClick(onProfile)} className="cursor-pointer truncate font-bold text-[#e7e9ea] hover:underline">
@@ -59,10 +54,54 @@ export function FillerPost({
           </span>
           <span className="ml-auto shrink-0 text-[#71767b]">⋯</span>
         </p>
-        <p className="mt-0.5 text-[15px] leading-snug text-[#e7e9ea]">{post.text}</p>
+        <p className="mt-0.5 whitespace-pre-wrap text-[15px] leading-snug text-[#e7e9ea]">{post.text}</p>
+        {post.video && <VideoCard {...post.video} />}
         <PostActions replies={Math.round(post.likes / 40)} reposts={Math.round(post.likes / 9)} likes={post.likes} views={post.likes * 23} postId={postId} />
       </div>
     </article>
+  );
+}
+
+/** 動画のカード（押すと、動画のチャンネルを新しいタブで開く） */
+function VideoCard({ title, url, short = false }: { title: string; url: string; short?: boolean }) {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      className="mt-2 block overflow-hidden rounded-2xl border border-[#2f3336] active:opacity-80"
+    >
+      <div className="relative flex aspect-video items-center justify-center bg-gradient-to-br from-[#f5b800] to-[#7a5c00]">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/60 pl-1 text-2xl text-white">▶</span>
+        {short && <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-bold text-white">ショート</span>}
+      </div>
+      <div className="px-3 py-2">
+        <p className="text-[13px] text-[#71767b]">youtube.com</p>
+        <p className="truncate text-[15px] text-[#e7e9ea]">{title}</p>
+      </div>
+    </a>
+  );
+}
+
+/** 広告カードの中身。url があるときだけ、押すとリンク先を新しいタブで開く */
+function AdCard({ ad }: { ad: AdPost }) {
+  const body = (
+    <>
+      <div className="flex h-28 items-center justify-center bg-gradient-to-br from-[#16181c] to-[#202327] text-5xl">{ad.cardEmoji}</div>
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <p className="truncate text-[14px] font-bold">{ad.cardTitle}</p>
+        <span className="shrink-0 rounded-full bg-[#eff3f4] px-4 py-1.5 text-[14px] font-bold text-[#0f1419]">{ad.button}</span>
+      </div>
+    </>
+  );
+  const className = "mt-2 block overflow-hidden rounded-2xl border border-[#2f3336] active:opacity-80";
+  return ad.url ? (
+    <a href={ad.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={className}>
+      {body}
+    </a>
+  ) : (
+    <div className={className}>{body}</div>
   );
 }
 
@@ -70,7 +109,7 @@ export function FillerPost({
 export function AdPostView({ ad, onProfile }: { ad: AdPost; onProfile?: () => void }) {
   return (
     <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
-      <EmojiIcon icon={ad.icon} onProfile={onProfile} />
+      <EmojiIcon icon={ad.icon} handle={ad.handle} onProfile={onProfile} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-[15px]">
           <span onClick={profileClick(onProfile)} className="cursor-pointer truncate font-bold text-[#e7e9ea] hover:underline">
@@ -81,14 +120,9 @@ export function AdPostView({ ad, onProfile }: { ad: AdPost; onProfile?: () => vo
         </p>
         <p className="mt-0.5 text-[15px] leading-snug text-[#e7e9ea]">{ad.text}</p>
 
-        {/* 広告カード */}
-        <div className="mt-2 overflow-hidden rounded-2xl border border-[#2f3336]">
-          <div className="flex h-28 items-center justify-center bg-gradient-to-br from-[#16181c] to-[#202327] text-5xl">{ad.cardEmoji}</div>
-          <div className="flex items-center justify-between gap-2 px-3 py-2">
-            <p className="truncate text-[14px] font-bold">{ad.cardTitle}</p>
-            <span className="shrink-0 rounded-full bg-[#eff3f4] px-4 py-1.5 text-[14px] font-bold text-[#0f1419]">{ad.button}</span>
-          </div>
-        </div>
+        {/* 広告カード（url があれば、押すとリンク先を新しいタブで開く） */}
+        <AdCard ad={ad} />
+
 
         <p className="mt-2 flex items-center gap-1 text-[12px] text-[#71767b]">
           <span aria-hidden>↗</span> プロモーション
@@ -124,7 +158,7 @@ export function SimplePost({
 }) {
   return (
     <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
-      <EmojiIcon icon={icon} onProfile={onProfile} />
+      <EmojiIcon icon={icon} handle={handle} onProfile={onProfile} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-[15px] leading-5">
           <span onClick={profileClick(onProfile)} className="cursor-pointer truncate font-bold text-[#e7e9ea] hover:underline">

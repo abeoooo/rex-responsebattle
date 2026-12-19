@@ -9,6 +9,7 @@
 
 import type { MouseEvent } from "react";
 import PostActions from "@/components/PostActions";
+import UserIcon from "@/components/UserIcon";
 
 type Props = {
   name: string; // 発言した分身の名前
@@ -20,6 +21,7 @@ type Props = {
   damage: number; // この発言で相手に与えたダメージ（リポスト数として出す）
   total: number; // 審判の点数の合計（0〜30。いいね数・表示回数を作るのに使う）
   replies: number; // この発言への返信の数
+  fullLikes?: number; // 伸びきったときのいいね数（components/likes.ts で計算。省略すると 点数の合計×13）
   growth?: number; // 投稿してからの伸び具合（0〜1）。いいね・リポスト・表示回数がこの割合まで増える
   thread: boolean; // 次の発言へつながる縦線を引くか
   judge?: string; // 審判のひとこと（出さないときは省略）
@@ -28,9 +30,9 @@ type Props = {
   postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
 };
 
-export default function ReplyPost({ name, handle, time, replyTo, text, color, damage, total, replies, thread, judge, onClick, onProfile, postId, growth = 1 }: Props) {
+export default function ReplyPost({ name, handle, time, replyTo, text, color, damage, total, replies, thread, judge, onClick, onProfile, postId, fullLikes, growth = 1 }: Props) {
   const iconColor = color === "red" ? "bg-[#f4212e]" : "bg-[#1d9bf0]";
-  const likes = Math.round(total * 13 * growth);
+  const likes = Math.round((fullLikes ?? total * 13) * growth);
   // アイコン・名前を押したら、投稿全体の onClick は動かさずにプロフィールを開く
   const openProfile = onProfile
     ? (e: MouseEvent) => {
@@ -46,12 +48,7 @@ export default function ReplyPost({ name, handle, time, replyTo, text, color, da
     >
       {/* 左側：アイコンと、次の発言へつながる線 */}
       <div className="flex flex-col items-center">
-        <div
-          onClick={openProfile}
-          className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[17px] font-bold text-white ${iconColor}`}
-        >
-          {name.slice(0, 1)}
-        </div>
+        <UserIcon handle={handle} icon={name.slice(0, 1)} color={iconColor} textClass="text-[17px]" onClick={openProfile} />
         {thread && <div className="mt-1 w-0.5 flex-1 bg-[#333639]" />}
       </div>
 

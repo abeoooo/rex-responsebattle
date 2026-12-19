@@ -1,0 +1,155 @@
+// このファイルは何をするか：
+// バトル画面をパソコンで見たときだけ出す、左右の列（SNSのパソコン版の見た目）。
+//   LeftSidebar  … 左の列。アプリ名、文字つきのナビゲーション、「ポストする」（終わったら「結果を見る」）ボタン、自分のアカウント
+//   RightSidebar … 右の列。検索ボックス、いま話題のトレンド、おすすめユーザー
+// スマホでは出さない（app/battle/page.tsx 側で hidden md:flex などをつけて切り替える）。
+
+"use client";
+
+import FollowButton from "@/components/FollowButton";
+import UserIcon from "@/components/UserIcon";
+import type { Trend } from "@/components/timelineFillers";
+
+export type SideNavItem = {
+  key: string;
+  label: string; // ホーム・見つける など
+  icon: string; // SVG の線の形
+  active: boolean; // いま開いている画面か（太字にする）
+  badge?: number; // 青い丸の数（通知）
+  onClick: () => void;
+};
+
+export function LeftSidebar({
+  items,
+  me,
+  onMe,
+  finished,
+  onResult,
+  className = "",
+}: {
+  items: SideNavItem[];
+  me: { name: string; handle: string; color: string }; // 自分（プレイヤー1）
+  onMe: () => void; // 自分のアカウントを押したとき（プロフィールへ）
+  finished: boolean; // レスバが終わったか（ボタンを「結果を見る」にする）
+  onResult: () => void;
+  className?: string;
+}) {
+  return (
+    <aside className={`sticky top-0 h-dvh w-[88px] shrink-0 flex-col justify-between px-2 py-2 xl:w-[275px] ${className}`}>
+      <div className="flex flex-col items-center xl:items-stretch">
+        {/* アプリ名（ロゴのかわり） */}
+        <p className="flex h-[52px] items-center justify-center px-3 text-[22px] font-black xl:justify-start">
+          💬<span className="ml-2 hidden xl:inline">レスバ</span>
+        </p>
+
+        {/* 文字つきのナビゲーション */}
+        {items.map((n) => (
+          <button key={n.key} onClick={n.onClick} className="group flex w-fit items-center py-1">
+            <span className="flex items-center gap-5 rounded-full p-3 group-hover:bg-[#181818]">
+              <span className="relative">
+                <svg viewBox="0 0 24 24" className="h-[26px] w-[26px]" fill="none" stroke="currentColor" strokeWidth={n.active ? 2.4 : 1.8} strokeLinecap="round" strokeLinejoin="round">
+                  <path d={n.icon} />
+                </svg>
+                {!!n.badge && (
+                  <span className="absolute -right-2 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#1d9bf0] px-1 text-[11px] font-bold text-white">
+                    {n.badge}
+                  </span>
+                )}
+              </span>
+              <span className={`hidden pr-4 text-[20px] xl:inline ${n.active ? "font-bold" : ""}`}>{n.label}</span>
+            </span>
+          </button>
+        ))}
+
+        {/* 大きな青いボタン（終わったら結果画面へ） */}
+        <button
+          onClick={finished ? onResult : undefined}
+          className={`mt-4 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[#1d9bf0] text-[17px] font-bold text-white shadow-lg xl:w-[233px] ${
+            finished ? "hover:bg-[#1a8cd8]" : "cursor-default"
+          }`}
+        >
+          <span className="hidden xl:inline">{finished ? "結果を見る" : "ポストする"}</span>
+          <span className="text-2xl xl:hidden">{finished ? "🏆" : "+"}</span>
+        </button>
+      </div>
+
+      {/* 自分のアカウント */}
+      <button onClick={onMe} className="mb-2 flex items-center gap-3 rounded-full p-3 hover:bg-[#181818]">
+        <UserIcon handle={me.handle} icon={me.name.slice(0, 1)} color={me.color} textClass="text-[17px]" />
+        <span className="hidden min-w-0 flex-1 text-left leading-5 xl:block">
+          <span className="block truncate text-[15px] font-bold">{me.name}</span>
+          <span className="block truncate text-[15px] text-[#71767b]">{me.handle}</span>
+        </span>
+        <span className="hidden text-[#71767b] xl:inline">⋯</span>
+      </button>
+    </aside>
+  );
+}
+
+export type SideUser = { name: string; handle: string; icon: string; iconUrl?: string; color?: string; onClick: () => void };
+
+export function RightSidebar({
+  trends,
+  onTrend,
+  onMoreTrends,
+  users,
+  onMoreUsers,
+  className = "",
+}: {
+  trends: Trend[]; // 上から1位、2位…（5件くらい）
+  onTrend: (trend: Trend) => void; // トレンドを押したとき
+  onMoreTrends: () => void; // 「さらに表示」（見つける画面へ）
+  users: SideUser[]; // おすすめユーザー（3人くらい）
+  onMoreUsers: () => void;
+  className?: string;
+}) {
+  return (
+    <aside className={`sticky top-0 h-dvh w-[350px] shrink-0 flex-col gap-4 overflow-y-auto px-6 py-2 ${className}`}>
+      {/* 検索ボックス（飾り） */}
+      <div className="flex items-center gap-3 rounded-full border border-[#2f3336] bg-black px-4 py-2.5 text-[15px] text-[#71767b]">
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2}>
+          <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" />
+        </svg>
+        検索
+      </div>
+
+      {/* いま話題のトレンド */}
+      <section className="overflow-hidden rounded-2xl border border-[#2f3336]">
+        <p className="px-4 pb-1 pt-3 text-[20px] font-extrabold">いまどうしてる？</p>
+        {trends.map((t, i) => (
+          <button key={`${i}-${t.name}`} onClick={() => onTrend(t)} className="flex w-full items-start justify-between px-4 py-3 text-left hover:bg-[#080808]">
+            <span className="min-w-0 leading-5">
+              <span className="block text-[13px] text-[#71767b]">{t.category}</span>
+              <span className="block truncate text-[15px] font-bold">{t.name}</span>
+              <span className="block text-[13px] text-[#71767b]">{t.posts}</span>
+            </span>
+            <span className="text-[#71767b]">⋯</span>
+          </button>
+        ))}
+        <button onClick={onMoreTrends} className="w-full px-4 py-3 text-left text-[15px] text-[#1d9bf0] hover:bg-[#080808]">
+          さらに表示
+        </button>
+      </section>
+
+      {/* おすすめユーザー */}
+      <section className="overflow-hidden rounded-2xl border border-[#2f3336]">
+        <p className="px-4 pb-1 pt-3 text-[20px] font-extrabold">おすすめユーザー</p>
+        {users.map((u) => (
+          <div key={u.handle} onClick={u.onClick} className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-[#080808]">
+            <UserIcon handle={u.handle} icon={u.icon} color={u.color} />
+            <span className="min-w-0 flex-1 leading-5">
+              <span className="block truncate text-[15px] font-bold">{u.name}</span>
+              <span className="block truncate text-[15px] text-[#71767b]">{u.handle}</span>
+            </span>
+            <FollowButton handle={u.handle} />
+          </div>
+        ))}
+        <button onClick={onMoreUsers} className="w-full px-4 py-3 text-left text-[15px] text-[#1d9bf0] hover:bg-[#080808]">
+          さらに表示
+        </button>
+      </section>
+
+      <p className="px-4 pb-4 text-[13px] leading-5 text-[#71767b]">利用規約　プライバシーポリシー　Cookieのポリシー　© 2026 レスバ</p>
+    </aside>
+  );
+}

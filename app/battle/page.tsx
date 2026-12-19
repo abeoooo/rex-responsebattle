@@ -8,6 +8,8 @@
 //   プロフィール（components/ProfilePanel.tsx）も開ける。投稿のアイコンや名前を押しても、その人のプロフィールが開く
 // 発言のいいね・リポスト・表示回数は、投稿した瞬間は0で、そこから不規則な間隔でまとめて増えていく（1 → 3 → 7 のように）。
 // 全部終わったら、右下の「結果を見る」で勝敗画面（/winner）へ進む。
+// スマホとパソコンで見た目を変える：スマホは下にナビゲーション、パソコン（画面が広いとき）は
+// 左にナビゲーション・右にトレンドの列を出す（components/DesktopSidebars.tsx）。
 
 "use client";
 
@@ -15,14 +17,35 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation";
 import Button from "@/components/Button";
 import { AdPostView, FillerPost, SimplePost } from "@/components/FillerPost";
+import { LeftSidebar, RightSidebar } from "@/components/DesktopSidebars";
 import FocusPost from "@/components/FocusPost";
 import JudgePost from "@/components/JudgePost";
+import { likeCount } from "@/components/likes";
 import { InteractionsContext, type Interactions } from "@/components/PostInteractions";
 import ProfilePanel, { type ProfileUser } from "@/components/ProfilePanel";
 import ReplyPost from "@/components/ReplyPost";
-import { DmPanel, ExplorePanel, MessagesPanel, NotificationsPanel, type BattleNotification } from "@/components/SnsPanels";
+import SearchPanel, { type SearchUser } from "@/components/SearchPanel";
+import { DmPanel, ExplorePanel, MessagesPanel, NotificationsPanel, type BattleNotification, type NotificationActor } from "@/components/SnsPanels";
 import Screen from "@/components/Screen";
-import { AD_POSTS, COMMON_PAST_POSTS, FILLER_POSTS, PAST_POSTS, PLAYER_PAST_POSTS, SPECTATOR_REPLIES, USER_BIOS } from "@/components/timelineFillers";
+import UserIcon from "@/components/UserIcon";
+import {
+  AD_POSTS,
+  COMMON_PAST_POSTS,
+  FILLER_POSTS,
+  FOR_YOU_TRENDS,
+  HACKZ,
+  HACKZ_POSTS,
+  NEWS_TRENDS,
+  PAST_POSTS,
+  PLAYER_PAST_POSTS,
+  SEARCH_LINES_TAG,
+  SEARCH_LINES_WORD,
+  SPECTATOR_REPLIES,
+  SPORTS_TRENDS,
+  TRENDING_TRENDS,
+  USER_BIOS,
+  type Trend,
+} from "@/components/timelineFillers";
 import { useGame } from "@/context/GameContext";
 import { ROUNDS } from "@/lib/prompt";
 import type { Battle, PlayerIndex, Turn } from "@/types";
@@ -32,12 +55,19 @@ const HANDLES = ["@player1", "@player2"] as const; // 分身の @ID（プレイ�
 const SPECTATORS_PER_POST = 3; // 投稿の詳細に出す観客のコメントの数
 const GROW_MS = 12000; // 投稿してから、いいね等が伸びきるまでの時間
 const TICK_MS = 400; // いいね等の数字を更新する間隔
-const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分"]; // タイムラインの関係ない投稿の時間
+const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間"]; // タイムラインの関係ない投稿の時間
 
 // プロフィールを開く人：0・1 = レスバの2人、それ以外は @ID（"@judge" = 審判、ほかは関係ない投稿の人など）
 type Who = PlayerIndex | string;
 // レスバと関係ない人たち（タイムラインの投稿・広告・観客）。@ID からプロフィールを作るのに使う
-const OTHER_USERS = [...FILLER_POSTS, ...AD_POSTS, ...SPECTATOR_REPLIES].map(({ name, handle, icon }) => ({ name, handle, icon }));
+const OTHER_USERS: { name: string; handle: string; icon: string; iconUrl?: string }[] = [
+  HACKZ,
+  ...[...FILLER_POSTS, ...AD_POSTS, ...SPECTATOR_REPLIES].map(({ name, handle, icon }) => ({ name, handle, icon })),
+];
+// 検索できるトレンドのワード（投稿のIDに番号で入れる）
+const SEARCH_WORDS = [...new Set([...FOR_YOU_TRENDS, ...TRENDING_TRENDS, ...NEWS_TRENDS, ...SPORTS_TRENDS].map((t) => t.name))];
+const SEARCH_POSTS_PER_WORD = 10; // 1つのワードの検索結果に出す投稿の数
+const HACKZ_TIMES = ["1時間", "5時間", "12月17日", "12月14日", "12月10日", "12月6日", "12月1日", "11月25日", "11月18日"]; // ハックツの投稿の日時
 /** 文字列から毎回同じ数を作る（フォロワー数などをそれっぽくバラけさせる） */
 const hashOf = (text: string) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 100000, 7);
 const PAST_COUNT = 50; // プロフィールでさかのぼれる、今までの投稿の数
@@ -72,7 +102,8 @@ type View =
   | { name: "notifications" }
   | { name: "messages" }
   | { name: "dm"; index: number }
-  | { name: "profile"; who: Who };
+  | { name: "profile"; who: Who }
+  | { name: "search"; query: string }; // トレンドのワードの検索結果
 // 下のナビゲーションから開く画面と、その見出し
 const TAB_TITLES: Partial<Record<View["name"], string>> = { explore: "見つける", notifications: "通知", messages: "メッセージ" };
 type HomeTab = "recommend" | "following";
@@ -101,6 +132,7 @@ const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
   messages: "messages",
   dm: "messages",
   profile: "profile",
+  search: "explore",
 };
 
 // 読み込み中・エラーのときの黒背景（いつもの Screen に入れる）
@@ -126,6 +158,7 @@ export default function BattlePage() {
   const [seenNotifs, setSeenNotifs] = useState(0); // 通知画面で見た通知の数（これより多い分が青い丸の数）
   const [likedIds, setLikedIds] = useState<string[]>([]); // 自分がいいねした投稿のID（新しい順）
   const [repostedIds, setRepostedIds] = useState<string[]>([]); // 自分がリポストした投稿のID（新しい順）
+  const [followingIds, setFollowingIds] = useState<string[]>([]); // 自分がフォローした人の @ID
   const requested = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null); // スレッドのいちばん下（自動スクロール用）
 
@@ -186,8 +219,8 @@ export default function BattlePage() {
     return () => clearInterval(timer);
   }, [growing]);
 
-  // 通知の数（発言ごとに「審判の引用」、2つ目からは「返信しました」も）
-  const notifCount = shown > 0 ? shown * 2 - 1 : 0;
+  // 通知の数。自分（プレイヤー1）の発言ごとに4つ（いいね・リポスト・観客の返信・審判の引用）、相手の発言ごとに1つ（自分への返信）
+  const notifCount = Math.ceil(shown / 2) * 4 + Math.floor(shown / 2);
 
   // スレッドを見ているときは、新しい発言が出るたびにいちばん下までスクロール
   useEffect(() => {
@@ -283,6 +316,7 @@ export default function BattlePage() {
       growth: growth(i),
       onProfile: () => openProfile(t.speaker),
       postId: `turn-${i}`,
+      fullLikes: likeCount(t, i),
     };
   };
 
@@ -331,6 +365,11 @@ export default function BattlePage() {
   const fillerPost = (f: number) => (
     <FillerPost key={`filler-${f}`} post={FILLER_POSTS[f]} time={FILLER_TIMES[f]} postId={`filler-${f}`} onProfile={() => openProfile(FILLER_POSTS[f].handle)} />
   );
+  // ハックツ中の人チャンネルの投稿（動画のカードつき）
+  const hackzPost = (k: number) =>
+    HACKZ_POSTS[k] ? (
+      <FillerPost key={`hackz-${k}`} post={HACKZ_POSTS[k]} time={HACKZ_TIMES[k] ?? "11月"} postId={`hackz-${k}`} onProfile={() => openProfile(HACKZ.handle)} />
+    ) : null;
   const adPost = (a: number) => <AdPostView key={`ad-${a}`} ad={AD_POSTS[a]} onProfile={() => openProfile(AD_POSTS[a].handle)} />;
   // 発言 index への審判の返信と、観客の返信（k 番目）
   const judgeReply = (index: number) => {
@@ -390,12 +429,36 @@ export default function BattlePage() {
       />
     );
   };
+  // トレンドのワードの検索結果に出す投稿（q = SEARCH_WORDS の番号、k = 何番目か。k が小さいほど新しい）
+  const searchAuthor = (q: number, k: number) => OTHER_USERS[(hashOf(SEARCH_WORDS[q] ?? "") + k * 7) % OTHER_USERS.length];
+  const searchLikes = (q: number, k: number) => 5 + ((hashOf(`${q}:${k}`) * 7) % 2400);
+  const searchPost = (q: number, k: number) => {
+    const word = SEARCH_WORDS[q];
+    if (!word) return null;
+    const h = hashOf(word);
+    const text = word.startsWith("#")
+      ? `${SEARCH_LINES_TAG[(h + k * 5) % SEARCH_LINES_TAG.length]} ${word}`
+      : `「${word}」${SEARCH_LINES_WORD[(h + k * 5) % SEARCH_LINES_WORD.length]}`;
+    const u = searchAuthor(q, k);
+    const id = `srch-${q}-${k}`;
+    return (
+      <FillerPost
+        key={id}
+        post={{ ...u, text, likes: searchLikes(q, k) }}
+        time={k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`}
+        postId={id}
+        onProfile={() => openProfile(u.handle)}
+      />
+    );
+  };
   const turnPost = (i: number) => <ReplyPost key={`turn-${i}`} {...postProps(i)} thread={false} onClick={() => go({ name: "post", index: i })} />;
   /** 投稿のID（例："turn-3"）から、その投稿を作る（プロフィールのリポスト・いいね欄で使う） */
   const renderById = (id: string) => {
     const [kind, a, b] = id.split("-");
     const n = Number(a);
     if (kind === "filler") return fillerPost(n);
+    if (kind === "hackz") return hackzPost(n);
+    if (kind === "srch") return searchPost(n, Number(b));
     if (kind === "past") return pastPost(n, Number(b));
     if (n >= turns.length) return null; // まだ出ていない発言
     if (kind === "turn") return turnPost(n);
@@ -412,15 +475,35 @@ export default function BattlePage() {
         {fillerPost(0)}
         {battlePreview}
         {turns.length === 0 && typing}
+        {hackzPost(0)}
         {adPost(0)}
         {last >= 0 && judgePost(last)}
         {fillerPost(1)}
+        {hackzPost(1)}
         {fillerPost(2)}
-        {adPost(1)}
         {fillerPost(3)}
+        {adPost(1)}
+        {hackzPost(2)}
         {fillerPost(4)}
+        {fillerPost(5)}
         {adPost(2)}
-        {FILLER_POSTS.slice(5).map((_, k) => fillerPost(k + 5))}
+        {fillerPost(6)}
+        {fillerPost(7)}
+        {fillerPost(8)}
+        {adPost(3)}
+        {fillerPost(9)}
+        {fillerPost(10)}
+        {fillerPost(11)}
+        {adPost(4)}
+        {fillerPost(12)}
+        {fillerPost(13)}
+        {adPost(5)}
+        {fillerPost(14)}
+        {fillerPost(15)}
+        {adPost(6)}
+        {adPost(7)}
+        {adPost(8)}
+        {adPost(9)}
       </>
     ) : (
       // フォロー中：レスバの2人と審判の投稿だけ
@@ -446,6 +529,7 @@ export default function BattlePage() {
           growth={growth(0)}
           onProfile={postProps(0).onProfile}
           postId="turn-0"
+          fullLikes={likeCount(turns[0], 0)}
         />
       )}
       {turns.slice(1).map((_, k) => {
@@ -478,6 +562,7 @@ export default function BattlePage() {
           growth={growth(index)}
           onProfile={postProps(index).onProfile}
           postId={`turn-${index}`}
+          fullLikes={likeCount(t, index)}
         />
 
         {/* 返信：次の発言（相手の言い返し） → 審判 → 観客 */}
@@ -489,18 +574,37 @@ export default function BattlePage() {
     );
   };
 
-  // ===== 通知（レスバの返信・審判の引用。新しい順） =====
-  const notifications: BattleNotification[] = turns
-    .flatMap((t, i): BattleNotification[] => [
-      ...(i > 0
-        ? [{ icon: who(t).name.slice(0, 1), color: t.speaker === 0 ? "bg-[#f4212e]" : "bg-[#1d9bf0]", text: `${who(t).name}さんが返信しました`, quote: t.text, onClick: () => go({ name: "post", index: i }) }]
-        : []),
-      { icon: "👨‍⚖️", text: `審判が${who(t).name}さんのポストを引用しました`, quote: t.comment, onClick: () => go({ name: "post", index: i }) },
-    ])
-    .reverse();
+  const likesOf = (i: number) => Math.round(likeCount(turns[i], i) * growth(i)); // その発言のいま見えているいいね数
+  // ===== 通知（自分 = プレイヤー1 への反応。新しい順） =====
+  // 自分のポスト → いいね・リポスト・観客の返信・審判の引用、相手の発言 → 自分への返信（メンション）
+  const actorOf = (u: { name: string; handle: string; icon: string }): NotificationActor => ({ name: u.name, handle: u.handle, icon: u.icon, onClick: () => openProfile(u.handle) });
+  const notifications: BattleNotification[] = [
+    ...turns
+      .map((t, i): BattleNotification[] => {
+        if (t.speaker === 1) return [{ kind: "post", node: turnPost(i), mention: true }];
+        const openPost = () => go({ name: "post", index: i });
+        const spectators = Array.from({ length: SPECTATORS_PER_POST }, (_, k) => spectatorOf(i, k));
+        const likes = likesOf(i);
+        const reposts = Math.round(t.damage * growth(i));
+        // いいねした人のアイコン：その投稿の観客 → タイムラインの人の順に、いいねの数だけ（最大8人）
+        const likers = [...spectators, ...FILLER_POSTS].slice(0, Math.min(likes, 8)).map(actorOf);
+        const reposters = spectators.slice(0, Math.min(reposts, SPECTATORS_PER_POST)).map(actorOf);
+        return [
+          ...(likes > 0 ? [{ kind: "like" as const, actors: likers, others: likes - likers.length, quote: t.text, onClick: openPost }] : []),
+          ...(reposts > 0 ? [{ kind: "repost" as const, actors: reposters, others: reposts - reposters.length, quote: t.text, onClick: openPost }] : []),
+          { kind: "post", node: spectatorPost(i, 0), mention: true },
+          { kind: "post", node: judgePost(i), verified: true },
+        ];
+      })
+      .reverse()
+      .flat(),
+    // レスバの前からあった通知（フォローなど）
+    { kind: "follow", actors: [FILLER_POSTS[0], SPECTATOR_REPLIES[7], FILLER_POSTS[3]].map(actorOf), others: 9 },
+    { kind: "like", actors: [FILLER_POSTS[2], FILLER_POSTS[6]].map(actorOf), others: 31, quote: PLAYER_PAST_POSTS[0] },
+    { kind: "follow", actors: [{ name: "審判", handle: "@judge", icon: "👨‍⚖️" }].map(actorOf), others: 0, verified: true },
+  ];
   const players = ([0, 1] as const).map((p) => ({ name: avatars[p].name, handle: HANDLES[p], color: p === 0 ? "bg-[#f4212e]" : "bg-[#1d9bf0]" }));
   // ===== プロフィール（全員分） =====
-  const likesOf = (i: number) => Math.round(total(turns[i]) * 13 * growth(i)); // その発言のいま見えているいいね数
   const isPlayer = (target: Who): target is PlayerIndex => target === 0 || target === 1;
   const profileUser = (target: Who): ProfileUser => {
     if (isPlayer(target)) {
@@ -512,6 +616,7 @@ export default function BattlePage() {
         color: target === 0 ? "bg-[#f4212e]" : "bg-[#1d9bf0]",
         banner: target === 0 ? "bg-gradient-to-r from-[#f4212e] to-[#7a1017]" : "bg-gradient-to-r from-[#1d9bf0] to-[#0b4a75]",
         bio: `${a.type}のAI分身。${a.tone}`,
+        isMe: target === 0,
         tags: [`${a.profile.type}（${a.profile.archetype}）`, `攻撃性：${a.profile.aggression}`, `メンタル：${a.profile.resilience}`, ...a.profile.fightingStyle, ...a.profile.weaknesses.map((w) => `弱点：${w}`)],
         stats: [
           { label: "論理力", value: a.stats.logic },
@@ -546,6 +651,7 @@ export default function BattlePage() {
       name: u.name,
       handle: u.handle,
       icon: u.icon,
+      iconUrl: u.iconUrl,
       color: "bg-[#333639]",
       banner: "bg-gradient-to-r from-[#202327] to-[#2f3336]",
       bio: USER_BIOS[u.handle] ?? "よろしくお願いします。",
@@ -567,8 +673,43 @@ export default function BattlePage() {
     const replies = turns.flatMap((_, i) =>
       Array.from({ length: SPECTATORS_PER_POST }, (_, k) => (spectatorOf(i, k).handle === target ? spectatorPost(i, k) : null)),
     );
-    return [...replies.reverse(), f >= 0 ? fillerPost(f) : null, a >= 0 ? adPost(a) : null, ...past];
+    const hackz = target === HACKZ.handle ? HACKZ_POSTS.map((_, k) => hackzPost(k)) : [];
+    return [...replies.reverse(), ...hackz, f >= 0 ? fillerPost(f) : null, a >= 0 ? adPost(a) : null, ...past];
   };
+  // ===== 検索結果（トレンドのワードを押したとき） =====
+  const openSearch = (t: Trend) => go({ name: "search", query: t.name });
+  const searchUserOf = (u: { name: string; handle: string; icon: string; iconUrl?: string }): SearchUser => ({ ...u, bio: USER_BIOS[u.handle], onClick: () => openProfile(u.handle) });
+  const searchView = (query: string) => {
+    if (query === "#レスバ") {
+      // #レスバ は、いまのレスバの発言と審判の投稿
+      const byLikes = turns.map((t, i) => ({ i, likes: likeCount(t, i) })).sort((a, b) => b.likes - a.likes);
+      return {
+        top: byLikes.map(({ i }) => turnPost(i)),
+        latest: turns.flatMap((_, i) => [turnPost(i), judgePost(i)]).reverse(),
+        users: [
+          ...([0, 1] as const).map((p) => ({
+            name: avatars[p].name,
+            handle: HANDLES[p],
+            icon: avatars[p].name.slice(0, 1),
+            color: p === 0 ? "bg-[#f4212e]" : "bg-[#1d9bf0]",
+            bio: `${avatars[p].type}のAI分身`,
+            onClick: () => openProfile(p),
+          })),
+          searchUserOf({ name: "審判", handle: "@judge", icon: "👨‍⚖️" }),
+        ],
+      };
+    }
+    const q = SEARCH_WORDS.indexOf(query);
+    if (q < 0) return { top: [], latest: [], users: [] };
+    const ks = Array.from({ length: SEARCH_POSTS_PER_WORD }, (_, k) => k);
+    const authors = [...new Map(ks.map((k) => searchAuthor(q, k)).map((u) => [u.handle, u])).values()];
+    return {
+      top: [...ks].sort((a, b) => searchLikes(q, b) - searchLikes(q, a)).map((k) => searchPost(q, k)),
+      latest: ks.map((k) => searchPost(q, k)),
+      users: authors.map(searchUserOf),
+    };
+  };
+
   // 見出しの「〇件のポスト」。レスバの2人は表示している数、ほかの人は昔から使っている設定なので 1,000〜100,000 件くらい
   const postCount = (target: Who) =>
     isPlayer(target) ? profilePosts(target).filter(Boolean).length : 1000 + ((hashOf(String(target)) * 13) % 99001);
@@ -583,26 +724,49 @@ export default function BattlePage() {
     reposted: (id) => repostedIds.includes(id),
     toggleLike: (id) => setLikedIds((ids) => toggleIn(ids, id)),
     toggleRepost: (id) => setRepostedIds((ids) => toggleIn(ids, id)),
+    following: (handle) => followingIds.includes(handle),
+    toggleFollow: (handle) => setFollowingIds((ids) => toggleIn(ids, handle)),
   };
 
   const title = TAB_TITLES[view.name];
   const unread = view.name === "notifications" ? 0 : notifCount - seenNotifs; // まだ見ていない通知の数
+  const openNav = (n: (typeof NAV)[number]["view"]) => go(n === "profile" ? { name: "profile", who: 0 } : { name: n });
+  // パソコンの右の列に出すトレンド（1位は #レスバ）とおすすめユーザー
+  const sideTrends = [{ category: "いま話題・トレンド", name: "#レスバ", posts: `${(turns.length * 1234 + 8000).toLocaleString()}件のポスト` }, ...FOR_YOU_TRENDS].slice(0, 5);
+  const sideUsers = [
+    { name: avatars[1].name, handle: HANDLES[1], icon: avatars[1].name.slice(0, 1), color: "bg-[#1d9bf0]", onClick: () => openProfile(1) },
+    { name: "審判", handle: "@judge", icon: "👨‍⚖️", onClick: () => openProfile("@judge") },
+    { ...HACKZ, onClick: () => openProfile(HACKZ.handle) },
+  ];
 
   return (
     <InteractionsContext.Provider value={interactions}>
-      <div className="min-h-dvh bg-black text-[#e7e9ea]" style={{ fontFamily: SNS_FONT }}>
-        <Screen bare>
+      {/* スマホ：真ん中の列だけ（下にナビゲーション）。パソコン（md 以上）：左にナビ、真ん中にタイムライン、右（lg 以上）にトレンド */}
+      <div className="min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
+        <LeftSidebar
+          className="hidden md:flex"
+          items={NAV.map((n) => ({
+            key: n.view,
+            label: n.label,
+            icon: n.icon,
+            active: NAV_OF[view.name] === n.view,
+            badge: n.view === "notifications" ? unread : undefined,
+            onClick: () => openNav(n.view),
+          }))}
+          me={{ name: avatars[0].name, handle: HANDLES[0], color: "bg-[#f4212e]" }}
+          onMe={() => openProfile(0)}
+          finished={finished}
+          onResult={() => router.push("/winner")}
+        />
+        <Screen bare className="md:mx-0 md:max-w-[600px] md:border-x md:border-[#2f3336]">
           {/* 上に固定する見出し */}
           <header className="sticky top-0 z-10 border-b border-[#2f3336] bg-black/65 backdrop-blur-md">
             {view.name === "home" ? (
               <>
-                <div className="grid h-[53px] grid-cols-[40px_1fr_40px] items-center px-4">
-                  <button
-                    onClick={() => go({ name: "profile", who: 0 })}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[#f4212e] text-[13px] font-bold text-white"
-                    aria-label="プロフィール"
-                  >
-                    {avatars[0].name.slice(0, 1)}
+                {/* アイコン・「ホーム」の段はスマホだけ（パソコンはタブだけ） */}
+                <div className="grid h-[53px] grid-cols-[40px_1fr_40px] items-center px-4 md:hidden">
+                  <button onClick={() => go({ name: "profile", who: 0 })} aria-label="プロフィール">
+                    <UserIcon handle={HANDLES[0]} icon={avatars[0].name.slice(0, 1)} color="bg-[#f4212e]" size={32} textClass="text-[13px]" />
                   </button>
                   <p className="text-center text-[17px] font-bold">ホーム</p>
                   <span className="text-right text-xl">⚙</span>
@@ -626,13 +790,23 @@ export default function BattlePage() {
               <div className="flex h-[53px] items-center gap-6 px-4">
                 {/* 戻る：投稿の詳細 → スレッド → ホーム、会話 → メッセージ */}
                 <button
-                  onClick={() => go(view.name === "post" ? { name: "thread" } : view.name === "dm" ? { name: "messages" } : { name: "home" })}
+                  onClick={() =>
+                    go(view.name === "post" ? { name: "thread" } : view.name === "dm" ? { name: "messages" } : view.name === "search" ? { name: "explore" } : { name: "home" })
+                  }
                   className="text-xl"
                   aria-label="戻る"
                 >
                   ←
                 </button>
-                {view.name === "profile" ? (
+                {view.name === "search" ? (
+                  // 検索ボックス（押したワードが入っている）
+                  <div className="flex flex-1 items-center gap-2 rounded-full border border-[#1d9bf0] px-4 py-2 text-[15px]">
+                    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[#1d9bf0]" fill="none" stroke="currentColor" strokeWidth={2}>
+                      <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" />
+                    </svg>
+                    <span className="truncate">{view.query}</span>
+                  </div>
+                ) : view.name === "profile" ? (
                   <div className="leading-5">
                     <p className="text-[20px] font-bold">{profileUser(view.who).name}</p>
                     <p className="text-[13px] text-[#71767b]">{postCount(view.who).toLocaleString()}件のポスト</p>
@@ -648,7 +822,8 @@ export default function BattlePage() {
             {view.name === "home" && home}
             {view.name === "thread" && thread}
             {view.name === "post" && postDetail(view.index)}
-            {view.name === "explore" && <ExplorePanel players={players} battlePosts={turns.length} onOpenBattle={() => go({ name: "thread" })} onProfile={openProfile} />}
+            {view.name === "explore" && <ExplorePanel players={players} battlePosts={turns.length} onTrend={openSearch} onProfile={openProfile} />}
+            {view.name === "search" && <SearchPanel key={view.query} {...searchView(view.query)} />}
             {view.name === "notifications" && <NotificationsPanel items={notifications} />}
             {view.name === "messages" && <MessagesPanel onOpen={(index) => go({ name: "dm", index })} />}
             {view.name === "dm" && <DmPanel index={view.index} />}
@@ -664,10 +839,10 @@ export default function BattlePage() {
           </section>
 
           {/* 下のナビゲーションに隠れないための余白 */}
-          <div className="h-32 shrink-0" />
+          <div className="h-32 shrink-0 md:h-16" />
 
-          {/* 右下の丸いボタン（終わったら「結果を見る」） */}
-          <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-20 mx-auto flex w-full max-w-md justify-end px-4">
+          {/* 右下の丸いボタン（終わったら「結果を見る」）。スマホだけ（パソコンは左の列の青いボタン） */}
+          <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-20 mx-auto flex w-full max-w-md justify-end px-4 md:hidden">
             {finished ? (
               <button
                 onClick={() => router.push("/winner")}
@@ -682,14 +857,14 @@ export default function BattlePage() {
             )}
           </div>
 
-          {/* 下に固定するナビゲーション（ホーム・見つける・通知・メッセージ・プロフィール） */}
-          <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto grid h-[53px] w-full max-w-md grid-cols-5 border-t border-[#2f3336] bg-black/85 backdrop-blur-md">
+          {/* 下に固定するナビゲーション（ホーム・見つける・通知・メッセージ・プロフィール）。スマホだけ（パソコンは左の列） */}
+          <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto grid h-[53px] w-full max-w-md grid-cols-5 border-t border-[#2f3336] bg-black/85 backdrop-blur-md md:hidden">
             {NAV.map((n) => {
               const active = NAV_OF[view.name] === n.view;
               return (
                 <button
                   key={n.view}
-                  onClick={() => go(n.view === "profile" ? { name: "profile", who: 0 } : { name: n.view })}
+                  onClick={() => openNav(n.view)}
                   className={`relative flex items-center justify-center ${active ? "text-[#e7e9ea]" : "text-[#71767b]"}`}
                   aria-label={n.label}
                 >
@@ -707,6 +882,14 @@ export default function BattlePage() {
             })}
           </nav>
         </Screen>
+        <RightSidebar
+          className="hidden lg:flex"
+          trends={sideTrends}
+          onTrend={openSearch}
+          onMoreTrends={() => go({ name: "explore" })}
+          users={sideUsers}
+          onMoreUsers={() => go({ name: "explore" })}
+        />
       </div>
     </InteractionsContext.Provider>
   );

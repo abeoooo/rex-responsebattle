@@ -1,0 +1,93 @@
+// このファイルは何をするか：
+// 人の丸いアイコンを出す部品。@ID から public/avatars/ のアイコン画像を探して出す。
+// 画像がない人は、これまでどおり絵文字や名前の1文字目を色つきの丸で出す。
+// アイコン画像について：
+//   人のイラストは DiceBear（https://www.dicebear.com）の「Notionists」「Lorelei」で作ったもの（どちらも CC0 = 自由に使ってよい）
+//   お店・bot・審判のロゴは、このアプリ用に作ったもの。ハックツ中の人チャンネルはチャンネルのアイコン
+
+"use client";
+
+import Image from "next/image";
+import type { MouseEvent } from "react";
+
+// アイコン画像がある人の @ID（ファイル名は @ を取ったもの + .svg）
+const AVATAR_HANDLES = new Set([
+  "@player1",
+  "@player2",
+  "@judge",
+  "@nekomaru_daily",
+  "@asakatsu_oji",
+  "@ramen_meguri",
+  "@daigakusei_bot",
+  "@tenki_hito",
+  "@game_shitai",
+  "@panko_bakery",
+  "@kintore_bu",
+  "@gussuri_pillow",
+  "@ronpa_juku",
+  "@mental_drink",
+  "@torisugari_neko",
+  "@yajiuma_01",
+  "@chuuritsu",
+  "@popcorn_kakari",
+  "@matome_shokunin",
+  "@tsukkomi_tantou",
+  "@heiwa_shugi",
+  "@shinpan_fan",
+  "@shinya_fukurou",
+  "@kuuki_yomu",
+]);
+const SPECIAL_ICONS: Record<string, string> = {
+  "@hackz_nakanohito_ch": "/hackz_nakanohito_icon.jpg",
+  "@progateJP": "/avatars/progateJP.jpg", // Progate（スポンサー）のアイコン画像
+};
+
+/** @ID からアイコン画像のパスを返す（なければ undefined） */
+export function iconUrlOf(handle: string | undefined) {
+  if (!handle) return undefined;
+  if (SPECIAL_ICONS[handle]) return SPECIAL_ICONS[handle];
+  return AVATAR_HANDLES.has(handle) ? `/avatars/${handle.slice(1)}.svg` : undefined;
+}
+
+export default function UserIcon({
+  handle,
+  icon,
+  color = "bg-[#333639]",
+  size = 40,
+  textClass = "text-xl",
+  className = "",
+  onClick,
+}: {
+  handle?: string; // @ID（アイコン画像を探すのに使う）
+  icon: string; // 画像がないときに出す文字（絵文字や名前の1文字目）
+  color?: string; // 画像がないときの丸の色
+  size?: number; // 大きさ（px）
+  textClass?: string; // 画像がないときの文字の大きさ
+  className?: string;
+  onClick?: (e: MouseEvent) => void;
+}) {
+  const url = iconUrlOf(handle);
+  const clickable = onClick ? "cursor-pointer" : "";
+  if (url) {
+    return (
+      <Image
+        src={url}
+        alt=""
+        width={size}
+        height={size}
+        onClick={onClick}
+        style={{ width: size, height: size }}
+        className={`shrink-0 rounded-full bg-[#333639] object-cover ${clickable} ${className}`}
+      />
+    );
+  }
+  return (
+    <span
+      onClick={onClick}
+      style={{ width: size, height: size }}
+      className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${color} ${textClass} ${clickable} ${className}`}
+    >
+      {icon}
+    </span>
+  );
+}

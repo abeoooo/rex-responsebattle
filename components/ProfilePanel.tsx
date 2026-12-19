@@ -7,12 +7,16 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import FollowButton from "@/components/FollowButton";
+import { useInteractions } from "@/components/PostInteractions";
 import RollingNumber from "@/components/RollingNumber";
+import UserIcon from "@/components/UserIcon";
 
 export type ProfileUser = {
   name: string; // 名前
   handle: string; // @ID
   icon: string; // アイコンの文字（名前の1文字目や絵文字）
+  iconUrl?: string; // アイコンを画像にするときの画像（public/ の中）
   color: string; // アイコンの背景色（Tailwind のクラス）
   banner: string; // ヘッダー画像のかわりの色（Tailwind のクラス）
   bio: string; // 自己紹介
@@ -20,6 +24,7 @@ export type ProfileUser = {
   stats?: { label: string; value: number }[]; // ステータス（1〜10）。審判などは省略
   following: number; // フォロー数
   followers: number; // フォロワー数（増えるとドラムロールで転がる）
+  isMe?: boolean; // 自分のプロフィールか（フォローボタンのかわりに「プロフィールを編集」を出す）
   joined: string; // 「〇〇年〇月からSNSを利用しています」の部分
 };
 
@@ -44,6 +49,8 @@ export default function ProfilePanel({
   likes: ReactNode[]; // 「いいね」タブの投稿
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("ポスト");
+  const ctx = useInteractions();
+  const followers = user.followers + (ctx?.following(user.handle) ? 1 : 0); // 自分がフォローしたら1人増える
   const list = { ポスト: posts, リポスト: reposts, いいね: likes }[tab].filter(Boolean);
 
   return (
@@ -51,10 +58,14 @@ export default function ProfilePanel({
       {/* ヘッダー画像（色の帯）と、そこに重なる丸いアイコン */}
       <div className={`h-32 ${user.banner}`} />
       <div className="flex items-end justify-between px-4">
-        <div className={`-mt-10 flex h-20 w-20 items-center justify-center rounded-full border-4 border-black text-3xl font-bold text-white ${user.color}`}>
-          {user.icon}
+        <UserIcon handle={user.handle} icon={user.icon} color={user.color} size={80} textClass="text-3xl" className="-mt-10 border-4 border-black" />
+        <div className="mt-3">
+          {user.isMe ? (
+            <span className="rounded-full border border-[#536471] px-4 py-1.5 text-[15px] font-bold">プロフィールを編集</span>
+          ) : (
+            <FollowButton handle={user.handle} />
+          )}
         </div>
-        <span className="mt-3 rounded-full border border-[#536471] px-4 py-1.5 text-[15px] font-bold">フォロー</span>
       </div>
 
       {/* 名前・自己紹介 */}
@@ -99,7 +110,7 @@ export default function ProfilePanel({
           </span>
           <span>
             <span className="font-bold text-[#e7e9ea]">
-              <RollingNumber value={user.followers} format={(n) => n.toLocaleString()} />
+              <RollingNumber value={followers} format={(n) => n.toLocaleString()} />
             </span>{" "}
             フォロワー
           </span>
