@@ -229,10 +229,11 @@ function avatarWithIcon(participant: Participant): Avatar {
 }
 
 /**
- * バトルに出る2体を選ぶ。Discord でログインして参加した人は、分身に Discord のアイコンも付ける。
- * いまは「先に参加した2人」。3人以上でどう戦うかのルールが決まったら、ここを差し替える。
+ * バトルに出る分身を選ぶ。部屋にいる全員（最大 MAX_PLAYERS 人）が、参加した順に出る。
+ * 2人なら1対1、3〜4人なら乱戦（ルールは lib/battle.ts）。
+ * Discord でログインして参加した人は、分身に Discord のアイコンも付ける。
  */
-export function pickFighters(participants: Participant[]): [Avatar, Avatar] | null {
+export function pickFighters(participants: Participant[]): Avatar[] | null {
   if (participants.length < MIN_PLAYERS_TO_START) return null;
-  return [avatarWithIcon(participants[0]), avatarWithIcon(participants[1])];
+  return participants.slice(0, MAX_PLAYERS).map(avatarWithIcon);
 }

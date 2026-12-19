@@ -134,13 +134,14 @@ test("開始：もう始まっている部屋は、始められない", () => {
   assert.equal(canStart(makeRoom(2, "started")), false);
 });
 
-test("対戦する2体：先に参加した2人が選ばれる。2人未満なら null", () => {
+test("対戦する分身：部屋にいる全員が、参加した順に選ばれる。2人未満なら null", () => {
   assert.equal(pickFighters(makeParticipants(1)), null);
-  const fighters = pickFighters(makeParticipants(4));
-  assert.deepEqual(fighters?.map((a) => a.name), ["プレイヤー1", "プレイヤー2"]);
+  assert.deepEqual(pickFighters(makeParticipants(2))?.map((a) => a.name), ["プレイヤー1", "プレイヤー2"]);
+  assert.deepEqual(pickFighters(makeParticipants(3))?.map((a) => a.name), ["プレイヤー1", "プレイヤー2", "プレイヤー3"]);
+  assert.deepEqual(pickFighters(makeParticipants(4))?.map((a) => a.name), ["プレイヤー1", "プレイヤー2", "プレイヤー3", "プレイヤー4"]);
 });
 
-test("対戦する2体：Discord で参加した人の分身には、Discord のアイコンが付く", () => {
+test("対戦する分身：Discord で参加した人の分身には、Discord のアイコンが付く", () => {
   const [first, second] = makeParticipants(2);
   const icon = "https://cdn.discordapp.com/avatars/123/abc.png?size=128";
   const fighters = pickFighters([{ ...first, user: { name: "たろう", iconUrl: icon } }, second]);
@@ -148,7 +149,7 @@ test("対戦する2体：Discord で参加した人の分身には、Discord の
   assert.ok(fighters && !("iconUrl" in fighters[1]), "ログインなしの人には、アイコンを付けない");
 });
 
-test("対戦する2体：アイコンを付けても、開始のときに付いた人物メモ（persona）は消えない", () => {
+test("対戦する分身：アイコンを付けても、開始のときに付いた人物メモ（persona）は消えない", () => {
   const [first, second] = makeParticipants(2);
   const icon = "https://cdn.discordapp.com/avatars/123/abc.png?size=128";
   const withPersona = { ...first, avatar: { ...first.avatar, persona: "興味：対戦ゲーム" }, user: { name: "たろう", iconUrl: icon } };
@@ -157,7 +158,7 @@ test("対戦する2体：アイコンを付けても、開始のときに付い�
   assert.equal(fighters?.[0].iconUrl, icon);
 });
 
-test("対戦する2体：Discord 以外の場所の画像は、アイコンとして付けない", () => {
+test("対戦する分身：Discord 以外の場所の画像は、アイコンとして付けない", () => {
   const [first, second] = makeParticipants(2);
   const fighters = pickFighters([{ ...first, user: { name: "たろう", iconUrl: "https://example.com/a.png" } }, second]);
   assert.ok(fighters && !("iconUrl" in fighters[0]));

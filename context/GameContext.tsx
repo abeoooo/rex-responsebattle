@@ -1,5 +1,5 @@
 // このファイルは何をするか：
-// 自分の分身（myAvatar）、バトルする2人分の分身（avatars）、バトル結果（battle）を、
+// 自分の分身（myAvatar）、バトルする分身（avatars。2〜4体）、バトル結果（battle）を、
 // 画面をまたいで覚えておく「共有の箱」。
 // どの画面からでも useGame() で読み書きできる。
 // ページを再読み込みしても消えないように sessionStorage にも保存している。
@@ -8,7 +8,7 @@
 //   const { myAvatar, setMyAvatar, avatars, setAvatars, battle, setBattle, reset } = useGame();
 //
 // 診断は1人1台のスマホでやるので、診断の結果は myAvatar に入る（このスマホの持ち主の分身）。
-// avatars は「バトルする2体」。相手の分身をどう受け取るかはバックエンド側で決める。
+// avatars は「バトルする分身」。PC の待機画面で開始したときに、部屋の参加者から入る（2体なら1対1、3〜4体なら乱戦）。
 
 "use client";
 
@@ -17,7 +17,7 @@ import type { Avatar, Battle } from "@/types";
 
 type GameState = {
   myAvatar: Avatar | null; // 自分の分身。診断が終わるまでは null
-  avatars: [Avatar, Avatar] | null; // バトルする2体。そろうまでは null
+  avatars: Avatar[] | null; // バトルする分身（2〜4体）。そろうまでは null
   opening: string | null; // 自分が打つ最初のつぶやき（1レス目）。打つまでは null
   battle: Battle | null; // バトルが終わるまでは null
 };
@@ -25,7 +25,7 @@ type GameState = {
 type GameContextValue = GameState & {
   loaded: boolean; // sessionStorage からの読み込みが終わったか
   setMyAvatar: (myAvatar: Avatar | null) => void;
-  setAvatars: (avatars: [Avatar, Avatar] | null) => void;
+  setAvatars: (avatars: Avatar[] | null) => void;
   setOpening: (opening: string | null) => void;
   setBattle: (battle: Battle | null) => void;
   reset: () => void; // 最初からやり直す

@@ -2,16 +2,17 @@
 // HPバーの部品。バトル画面で使う。見た目を変えたいときはここを直す。
 
 import { MAX_HP } from "@/lib/battle";
+import { PLAYER_BG, type PlayerColor } from "@/lib/players";
 
 type Props = {
   name: string;
   hp: number;
-  color: "red" | "blue";
+  color: PlayerColor;
 };
 
 export default function HpBar({ name, hp, color }: Props) {
   const percent = Math.max(0, (hp / MAX_HP) * 100);
-  const barColor = color === "red" ? "bg-[#f4212e]" : "bg-[#1d9bf0]";
+  const barColor = PLAYER_BG[color];
 
   return (
     <div className="w-full">

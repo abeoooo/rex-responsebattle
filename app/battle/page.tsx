@@ -8,6 +8,8 @@
 //   プロフィール（components/ProfilePanel.tsx）も開ける。投稿のアイコンや名前を押しても、その人のプロフィールが開く
 // 発言のいいね・リポスト・表示回数は、投稿した瞬間は0で、そこから不規則な間隔でまとめて増えていく（1 → 3 → 7 のように）。
 // 全部終わったら、右下の「結果を見る」で勝敗画面（/winner）へ進む。
+// レスバに出るのは2〜4人。3〜4人のときは乱戦で、発言ごとに「言い返した相手」（turn.target）への返信として出す。
+// 「自分」（ホームの左上のアイコン・通知・いいね欄）は、プレイヤー1 として見せる。
 // スマホとパソコンで見た目を変える：スマホは下にナビゲーション、パソコン（画面が広いとき）は
 // 左にナビゲーション・右にトレンドの列を出す（components/DesktopSidebars.tsx）。
 
@@ -46,18 +48,19 @@ import {
   type Trend,
 } from "@/components/timelineFillers";
 import { useGame } from "@/context/GameContext";
+import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } from "@/lib/players";
 import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const TURN_INTERVAL_MS = 2500; // 次の発言を出すまでの時間
-const HANDLES = ["@player1", "@player2"] as const; // 分身の @ID（プレイヤー1・プレイヤー2）
+const HANDLES = PLAYER_HANDLES; // 分身の @ID（プレイヤー1〜4。lib/players.ts）
 const SPECTATORS_PER_POST = 3; // 投稿の詳細に出す観客のコメントの数
 const GROW_MS = 12000; // 投稿してから、いいね等が伸びきるまでの時間
 const TICK_MS = 400; // いいね等の数字を更新する間隔
 const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間"]; // タイムラインの関係ない投稿の時間
 
-// プロフィールを開く人：0・1 = レスバの2人、それ以外は @ID（"@judge" = 審判、ほかは関係ない投稿の人など）
+// プロフィールを開く人：番号 = レスバに出た人（0〜3）、それ以外は @ID（"@judge" = 審判、ほかは関係ない投稿の人など）
 type Who = PlayerIndex | string;
 // レスバと関係ない人たち（タイムラインの投稿・広告・観客）。@ID からプロフィールを作るのに使う
 const OTHER_USERS: { name: string; handle: string; icon: string; iconUrl?: string }[] = [
@@ -322,8 +325,10 @@ export default function BattlePage() {
     return () => clearInterval(timer);
   }, [growing]);
 
-  // 通知の数。自分（プレイヤー1）の発言ごとに4つ（いいね・リポスト・観客の返信・審判の引用）、相手の発言ごとに1つ（自分への返信）
-  const notifCount = Math.ceil(shown / 2) * 4 + Math.floor(shown / 2);
+  // 通知の数。自分（プレイヤー1）の発言ごとに4つ（いいね・リポスト・観客の返信・審判の引用）、ほかの人が自分に言い返した発言ごとに1つ（自分への返信）
+  const notifCount = (battle?.turns ?? [])
+    .slice(0, shown)
+    .reduce((sum, t) => sum + (t.speaker === 0 ? 4 : (t.target ?? 0) === 0 ? 1 : 0), 0); // 前の形のバトル（target なし）は1対1なので、相手 = 自分
 
   // スレッドを見ているときは、新しい発言が出るたびにいちばん下までスクロール
   useEffect(() => {
@@ -398,9 +403,10 @@ export default function BattlePage() {
   const who = (t: Turn) => ({
     name: avatars[t.speaker].name,
     handle: HANDLES[t.speaker],
-    color: t.speaker === 0 ? ("red" as const) : ("blue" as const),
+    color: colorOf(t.speaker),
   });
-  const replyToOf = (i: number) => (i === 0 ? null : HANDLES[turns[i - 1].speaker]);
+  // 返信先 = 言い返した相手（前の形で保存されたバトルには target がないので、そのときは直前の人）
+  const replyToOf = (i: number) => (i === 0 ? null : HANDLES[turns[i].target ?? turns[i - 1].speaker]);
   // 1つの発言を、タイムラインやスレッドの投稿として出すときの共通の中身
   const postProps = (i: number) => {
     const t = turns[i];
@@ -509,7 +515,8 @@ export default function BattlePage() {
     const handle = PAST_HANDLES[h];
     const text = handle ? pastTextsOf(handle)[k] : undefined;
     if (!handle || !text) return null;
-    const p = HANDLES.indexOf(handle as (typeof HANDLES)[number]); // レスバの2人なら 0・1、ほかの人は -1
+    const player = playerOfHandle(handle); // レスバに出た人なら、その番号
+    const p = player !== null && avatars[player] ? player : -1; // レスバに出た人なら 0〜3、ほかの人は -1
     const u =
       p >= 0
         ? { name: avatars[p].name, handle, icon: avatars[p].name.slice(0, 1) }
@@ -524,7 +531,7 @@ export default function BattlePage() {
         time={pastTimeOf(handle, k, startedAt ?? new Date(2026, 11, 19).getTime())}
         postId={id}
         onProfile={() => openProfile(p >= 0 ? (p as PlayerIndex) : handle)}
-        iconColor={p === 0 ? "bg-[#f4212e] text-[17px] font-bold text-white" : p === 1 ? "bg-[#1d9bf0] text-[17px] font-bold text-white" : undefined}
+        iconColor={p >= 0 ? `${PLAYER_BG[colorOf(p as PlayerIndex)]} text-[17px] font-bold text-white` : undefined}
       />
     );
   };
@@ -608,7 +615,7 @@ export default function BattlePage() {
         ))}
       </>
     ) : (
-      // フォロー中：レスバの2人と審判の投稿だけ
+      // フォロー中：レスバに出た人と審判の投稿だけ
       <>
         {battlePreview}
         {turns.length === 0 && typing}
@@ -667,7 +674,7 @@ export default function BattlePage() {
           fullLikes={likeCount(t, index)}
         />
 
-        {/* 返信：次の発言（相手の言い返し） → 審判 → 観客 */}
+        {/* 返信：次の発言（スレッドの続き） → 審判 → 観客 */}
         {index < last && <ReplyPost {...postProps(index + 1)} thread={false} onClick={() => go({ name: "post", index: index + 1 })} />}
         {index === last && typing}
         {judgeReply(index)}
@@ -678,12 +685,12 @@ export default function BattlePage() {
 
   const likesOf = (i: number) => Math.round(likeCount(turns[i], i) * growth(i)); // その発言のいま見えているいいね数
   // ===== 通知（自分 = プレイヤー1 への反応。新しい順） =====
-  // 自分のポスト → いいね・リポスト・観客の返信・審判の引用、相手の発言 → 自分への返信（メンション）
+  // 自分のポスト → いいね・リポスト・観客の返信・審判の引用、ほかの人が自分に言い返した発言 → 自分への返信（メンション）
   const actorOf = (u: { name: string; handle: string; icon: string }): NotificationActor => ({ name: u.name, handle: u.handle, icon: u.icon, onClick: () => openProfile(u.handle) });
   const notifications: BattleNotification[] = [
     ...turns
       .map((t, i): BattleNotification[] => {
-        if (t.speaker === 1) return [{ kind: "post", node: turnPost(i), mention: true }];
+        if (t.speaker !== 0) return (t.target ?? 0) === 0 ? [{ kind: "post", node: turnPost(i), mention: true }] : [];
         const openPost = () => go({ name: "post", index: i });
         const spectators = Array.from({ length: SPECTATORS_PER_POST }, (_, k) => spectatorOf(i, k));
         const likes = likesOf(i);
@@ -705,9 +712,9 @@ export default function BattlePage() {
     { kind: "like", actors: [FILLER_POSTS[2], FILLER_POSTS[6]].map(actorOf), others: 31, quote: PLAYER_PAST_POSTS[0] },
     { kind: "follow", actors: [{ name: "審判", handle: "@judge", icon: "👨‍⚖️" }].map(actorOf), others: 0, verified: true },
   ];
-  const players = ([0, 1] as const).map((p) => ({ name: avatars[p].name, handle: HANDLES[p], color: p === 0 ? "bg-[#f4212e]" : "bg-[#1d9bf0]" }));
+  const players = avatars.map((a, p) => ({ name: a.name, handle: HANDLES[p], color: PLAYER_BG[colorOf(p as PlayerIndex)] }));
   // ===== プロフィール（全員分） =====
-  const isPlayer = (target: Who): target is PlayerIndex => target === 0 || target === 1;
+  const isPlayer = (target: Who): target is PlayerIndex => typeof target === "number";
   const profileUser = (target: Who): ProfileUser => {
     if (isPlayer(target)) {
       const a = avatars[target];
@@ -715,8 +722,8 @@ export default function BattlePage() {
         name: a.name,
         handle: HANDLES[target],
         icon: a.name.slice(0, 1),
-        color: target === 0 ? "bg-[#f4212e]" : "bg-[#1d9bf0]",
-        banner: target === 0 ? "bg-gradient-to-r from-[#f4212e] to-[#7a1017]" : "bg-gradient-to-r from-[#1d9bf0] to-[#0b4a75]",
+        color: PLAYER_BG[colorOf(target)],
+        banner: PLAYER_BANNER[colorOf(target)],
         bio: `${a.type}のAI分身。${a.tone}`,
         isMe: target === 0,
         tags: [`${a.profile.type}（${a.profile.archetype}）`, `攻撃性：${a.profile.aggression}`, `メンタル：${a.profile.resilience}`, ...a.profile.fightingStyle, ...a.profile.weaknesses.map((w) => `弱点：${w}`)],
@@ -789,14 +796,17 @@ export default function BattlePage() {
         top: byLikes.map(({ i }) => turnPost(i)),
         latest: turns.flatMap((_, i) => [turnPost(i), judgePost(i)]).reverse(),
         users: [
-          ...([0, 1] as const).map((p) => ({
-            name: avatars[p].name,
-            handle: HANDLES[p],
-            icon: avatars[p].name.slice(0, 1),
-            color: p === 0 ? "bg-[#f4212e]" : "bg-[#1d9bf0]",
-            bio: `${avatars[p].type}のAI分身`,
-            onClick: () => openProfile(p),
-          })),
+          ...avatars.map((a, i) => {
+            const p = i as PlayerIndex;
+            return {
+              name: a.name,
+              handle: HANDLES[p],
+              icon: a.name.slice(0, 1),
+              color: PLAYER_BG[colorOf(p)],
+              bio: `${a.type}のAI分身`,
+              onClick: () => openProfile(p),
+            };
+          }),
           searchUserOf({ name: "審判", handle: "@judge", icon: "👨‍⚖️" }),
         ],
       };
@@ -812,7 +822,7 @@ export default function BattlePage() {
     };
   };
 
-  // 見出しの「〇件のポスト」。レスバの2人は表示している数、ほかの人は昔から使っている設定なので 1,000〜100,000 件くらい
+  // 見出しの「〇件のポスト」。レスバに出た人は表示している数、ほかの人は昔から使っている設定なので 1,000〜100,000 件くらい
   const postCount = (target: Who) =>
     isPlayer(target) ? profilePosts(target).filter(Boolean).length : 1000 + ((hashOf(String(target)) * 13) % 99001);
   // リポスト・いいねタブ：自分（プレイヤー1）のときは、自分で押した投稿を出す
@@ -841,8 +851,12 @@ export default function BattlePage() {
   };
   // パソコンの右の列に出すトレンド（1位は #レスバ）とおすすめユーザー
   const sideTrends = [{ category: "いま話題・トレンド", name: "#レスバ", posts: `${(turns.length * 1234 + 8000).toLocaleString()}件のポスト` }, ...FOR_YOU_TRENDS].slice(0, 5);
+  // おすすめユーザー：自分（プレイヤー1）以外のレスバの相手 → 審判 → ハックツ
   const sideUsers = [
-    { name: avatars[1].name, handle: HANDLES[1], icon: avatars[1].name.slice(0, 1), color: "bg-[#1d9bf0]", onClick: () => openProfile(1) },
+    ...avatars.slice(1).map((a, i) => {
+      const p = (i + 1) as PlayerIndex;
+      return { name: a.name, handle: HANDLES[p], icon: a.name.slice(0, 1), color: PLAYER_BG[colorOf(p)], onClick: () => openProfile(p) };
+    }),
     { name: "審判", handle: "@judge", icon: "👨‍⚖️", onClick: () => openProfile("@judge") },
     { ...HACKZ, onClick: () => openProfile(HACKZ.handle) },
   ];
@@ -862,7 +876,7 @@ export default function BattlePage() {
             badge: n.view === "notifications" ? unread : undefined,
             onClick: () => openNav(n.view),
           }))}
-          me={{ name: avatars[0].name, handle: HANDLES[0], color: "bg-[#f4212e]" }}
+          me={{ name: avatars[0].name, handle: HANDLES[0], color: PLAYER_BG[colorOf(0)] }}
           onMe={() => openProfile(0)}
           finished={finished}
           onResult={() => router.push("/winner")}
@@ -875,7 +889,7 @@ export default function BattlePage() {
                 {/* アイコン・「ホーム」の段はスマホだけ（パソコンはタブだけ） */}
                 <div className="grid h-[53px] grid-cols-[40px_1fr_40px] items-center px-4 md:hidden">
                   <button onClick={() => go({ name: "profile", who: 0 })} aria-label="プロフィール">
-                    <UserIcon handle={HANDLES[0]} icon={avatars[0].name.slice(0, 1)} color="bg-[#f4212e]" size={32} textClass="text-[13px]" />
+                    <UserIcon handle={HANDLES[0]} icon={avatars[0].name.slice(0, 1)} color={PLAYER_BG[colorOf(0)]} size={32} textClass="text-[13px]" />
                   </button>
                   <p className="text-center text-[17px] font-bold">ホーム</p>
                   <span className="text-right text-xl">⚙</span>

@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_HP, attackMultiplier, calcDamage, decideWinner, hpTimeline, mentalFactor, opponentOf } from "../lib/battle.ts";
+import { MAX_HP, attackMultiplier, calcDamage, decideWinner, finalHp, hpTimeline, mentalFactor, opponentOf, pickTarget, ranking, speakerAt } from "../lib/battle.ts";
 import { makeAvatar, makeTurn } from "./helpers.ts";
 
 // 小数の計算はわずかにずれることがあるので、「ほぼ同じ」なら OK とする
@@ -107,4 +107,49 @@ test("勝敗：HPが同じなら引き分け", () => {
 
 test("勝敗：発言が1つもなければ引き分け", () => {
   assert.equal(decideWinner([]), "draw");
+});
+
+// ===== 乱戦（3〜4人） =====
+
+test("乱戦：ダメージは、言い返した相手（target）だけが受ける", () => {
+  const timeline = hpTimeline([makeTurn(0, 10, 2), makeTurn(1, 20, 2), makeTurn(2, 5, 0)], 3);
+  assert.deepEqual(timeline, [
+    [100, 100, 90],
+    [100, 100, 70],
+    [95, 100, 70],
+  ]);
+});
+
+test("乱戦：残りHPがいちばん多い人が勝ち。いちばん多い人が2人以上なら引き分け", () => {
+  assert.equal(decideWinner([makeTurn(0, 30, 1), makeTurn(1, 20, 2), makeTurn(2, 10, 0)], 3), 0); // 90, 70, 80
+  assert.equal(decideWinner([makeTurn(0, 30, 1), makeTurn(1, 30, 2)], 4), "draw"); // 100, 70, 70, 100
+});
+
+test("乱戦：順位は残りHPが多い順。同じHPなら、先に参加した人が上", () => {
+  assert.deepEqual(ranking([makeTurn(0, 30, 1), makeTurn(1, 10, 3), makeTurn(3, 10, 0)], 4), [2, 0, 3, 1]); // 90, 70, 100, 90
+});
+
+test("乱戦：何も起きていなければ、全員 MAX_HP", () => {
+  assert.deepEqual(finalHp([], 4), [MAX_HP, MAX_HP, MAX_HP, MAX_HP]);
+});
+
+test("話す順番：人数ぶん順番に回る（全員が同じくらい話す）", () => {
+  assert.deepEqual(Array.from({ length: 8 }, (_, i) => speakerAt(i, 3)), [0, 1, 2, 0, 1, 2, 0, 1]);
+  assert.deepEqual(Array.from({ length: 4 }, (_, i) => speakerAt(i, 2)), [0, 1, 0, 1]);
+});
+
+test("言い返す相手：AI が書いた相手が正しければ、そのまま使う", () => {
+  assert.equal(pickTarget(2, 0, 3, 4), 2);
+});
+
+test("言い返す相手：自分自身・範囲外・数字でないときは、直前に話した人にする", () => {
+  assert.equal(pickTarget(1, 1, 0, 3), 0); // 自分
+  assert.equal(pickTarget(5, 1, 0, 3), 0); // 範囲外
+  assert.equal(pickTarget("2", 1, 0, 3), 0); // 文字
+  assert.equal(pickTarget(undefined, 0, null, 3), 1); // 最初の発言（直前の人がいない）は、次に話す人
+});
+
+test("言い返す相手：1対1のときは、AI が何を書いても相手", () => {
+  assert.equal(pickTarget(0, 0, null, 2), 1);
+  assert.equal(pickTarget(undefined, 1, 0, 2), 0);
 });

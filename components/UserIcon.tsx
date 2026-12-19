@@ -4,7 +4,7 @@
 // アイコン画像について：
 //   人のイラストは DiceBear（https://www.dicebear.com）の「Notionists」「Lorelei」で作ったもの（どちらも CC0 = 自由に使ってよい）
 //   お店・bot・審判のロゴは、このアプリ用に作ったもの。ハックツ中の人チャンネルはチャンネルのアイコン
-// レスバの2人（@player1・@player2）は、Discord でログインして参加した人なら、その人の Discord のアイコンを出す
+// レスバに出る人（@player1〜@player4）は、Discord でログインして参加した人なら、その人の Discord のアイコンを出す
 //   （分身の iconUrl。PC の待機画面で開始したときに付く。lib/roomRules.ts の pickFighters）
 
 "use client";
@@ -12,10 +12,8 @@
 import Image from "next/image";
 import type { MouseEvent } from "react";
 import { useGame } from "@/context/GameContext";
+import { playerOfHandle } from "@/lib/players";
 import { isDiscordIconUrl } from "@/lib/roomRules";
-
-/** レスバの2人の @ID（何番目の分身か） */
-const PLAYER_HANDLES: Record<string, 0 | 1> = { "@player1": 0, "@player2": 1 };
 
 // アイコン画像がある人の @ID（ファイル名は @ を取ったもの + .svg）
 const AVATAR_HANDLES = new Set([
@@ -89,9 +87,9 @@ export default function UserIcon({
   const { avatars } = useGame();
   const clickable = onClick ? "cursor-pointer" : "";
 
-  // レスバの2人で、Discord のアイコンがあれば、それを出す
-  const player = handle === undefined ? undefined : PLAYER_HANDLES[handle];
-  const discordIcon = player === undefined ? undefined : avatars?.[player].iconUrl;
+  // レスバに出る人で、Discord のアイコンがあれば、それを出す
+  const player = playerOfHandle(handle);
+  const discordIcon = player === null ? undefined : avatars?.[player]?.iconUrl;
   if (isDiscordIconUrl(discordIcon)) {
     return (
       // Discord のアイコン。外のサイトの画像なので、Next.js の画像の仕組み（next/image）は使わず、そのまま表示する

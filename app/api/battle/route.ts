@@ -1,5 +1,6 @@
 // このファイルは何をするか：
-// POST /api/battle — 2体の分身と「最初のつぶやき」（1レス目）を受け取り、レスバの続き（2レス目以降）と審判の採点を作って返す。
+// POST /api/battle — 2〜4体の分身を受け取り、レスバと審判の採点を作って返す。
+// - 2体なら1対1、3〜4体なら乱戦（全員が同じスレッドで言い合う。ルールは lib/battle.ts）
 // - LLM（Google Gemini）を1回呼んで、発言と採点をまとめてJSONで生成させる
 // - JSONが壊れていたり、安全フィルタで止められたりしたら1回だけリトライする
 // - ダメージと勝敗は LLM ではなく lib/battle.ts で計算する
@@ -8,9 +9,10 @@
 
 import { NextResponse } from "next/server";
 import type { Avatar, Battle, PlayerIndex, Turn } from "@/types";
-import { calcDamage, decideWinner, opponentOf } from "@/lib/battle";
+import { calcDamage, decideWinner, pickTarget, speakerAt } from "@/lib/battle";
 import { mockTurns, type RawTurn } from "@/lib/mock";
-import { ROUNDS, SYSTEM_PROMPT, buildUserPrompt } from "@/lib/prompt";
+import { MAX_FIGHTERS } from "@/lib/players";
+import { ROUNDS, buildUserPrompt, systemPromptFor } from "@/lib/prompt";
 
 // Vercel での最大実行時間（秒）。LLM の返答待ちがあるので長めにする
 export const maxDuration = 60;
@@ -20,15 +22,15 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 export async function POST(req: Request) {
   // ---- 1. リクエストの中身をチェック ----
-  let avatars: [Avatar, Avatar];
+  let avatars: Avatar[];
   let opening: string;
   try {
     const body = await req.json();
-    if (!Array.isArray(body?.avatars) || body.avatars.length !== 2) throw new Error();
-    avatars = body.avatars as [Avatar, Avatar];
+    if (!Array.isArray(body?.avatars) || body.avatars.length < 2 || body.avatars.length > MAX_FIGHTERS) throw new Error();
+    avatars = body.avatars as Avatar[];
     opening = typeof body?.opening === "string" ? body.opening.trim() : "";
   } catch {
-    return NextResponse.json({ error: "avatars（2体の分身）を送ってください" }, { status: 400 });
+    return NextResponse.json({ error: `avatars（2〜${MAX_FIGHTERS}体の分身）を送ってください` }, { status: 400 });
   }
   if (opening.length < 1 || opening.length > 60) {
     return NextResponse.json({ error: "最初のつぶやきは1〜60文字で入力してください" }, { status: 400 });
@@ -39,34 +41,34 @@ export async function POST(req: Request) {
   try {
     if (process.env.USE_MOCK === "true") {
       await new Promise((r) => setTimeout(r, 800)); // 本物っぽく少し待つ
-      rawTurns = mockTurns();
+      rawTurns = mockTurns(avatars.length);
     } else {
       rawTurns = await generateWithRetry(avatars, opening);
     }
-    // 1レス目は、ユーザーが打ったつぶやきをそのまま使う（speaker 0 = 自分の分身）
-    rawTurns[0] = { ...rawTurns[0], speaker: 0, text: opening };
+    // 1レス目は、ユーザーが打ったつぶやきをそのまま使う（speaker 0 = 自分の分身。target は 1）
+    rawTurns[0] = { ...rawTurns[0], speaker: 0, target: 1, text: opening };
   } catch (e) {
     console.error("[api/battle]", e);
     return NextResponse.json({ error: "レスバの生成に失敗しました。もう一度試してください。" }, { status: 500 });
   }
 
-  // ---- 3. ダメージと勝敗をコードで計算 ----
+  // ---- 3. ダメージと勝敗をコードで計算（ダメージは、言い返した相手 target が受ける）----
   const turns: Turn[] = rawTurns.map((t) => ({
     ...t,
-    damage: calcDamage(t.scores, avatars[t.speaker], avatars[opponentOf(t.speaker)]),
+    damage: calcDamage(t.scores, avatars[t.speaker], avatars[t.target]),
   }));
-  const battle: Battle = { avatars, turns, winner: decideWinner(turns) };
+  const battle: Battle = { avatars, turns, winner: decideWinner(turns, avatars.length) };
   return NextResponse.json(battle);
 }
 
 /** LLM を呼び、JSONが壊れていたら1回だけやり直す */
-async function generateWithRetry(avatars: [Avatar, Avatar], opening: string): Promise<RawTurn[]> {
+async function generateWithRetry(avatars: Avatar[], opening: string): Promise<RawTurn[]> {
   try {
-    return parseTurns(await callLLM(avatars, opening));
+    return parseTurns(await callLLM(avatars, opening), avatars.length);
   } catch (e) {
     if (!(e instanceof RetryableError)) throw e; // APIキー間違いなどはやり直しても同じなのでリトライしない
     console.warn("[api/battle] やり直します:", e.message);
-    return parseTurns(await callLLM(avatars, opening));
+    return parseTurns(await callLLM(avatars, opening), avatars.length);
   }
 }
 
@@ -80,7 +82,7 @@ type GeminiResponse = {
 };
 
 /** Gemini API（generateContent）を呼んで、返事のテキストを返す */
-async function callLLM(avatars: [Avatar, Avatar], opening: string): Promise<string> {
+async function callLLM(avatars: Avatar[], opening: string): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY が設定されていません（.env.local を確認）");
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
@@ -90,8 +92,8 @@ async function callLLM(avatars: [Avatar, Avatar], opening: string): Promise<stri
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, // キーはURLではなくヘッダーで送る
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: buildUserPrompt(avatars[0], avatars[1], opening) }] }],
+      systemInstruction: { parts: [{ text: systemPromptFor(avatars.length) }] },
+      contents: [{ role: "user", parts: [{ text: buildUserPrompt(avatars, opening) }] }],
       generationConfig: {
         responseMimeType: "application/json", // JSON で返させる
         maxOutputTokens: 8000, // 20発言ぶんが途中で切れないように多めにとる
@@ -118,8 +120,8 @@ async function callLLM(avatars: [Avatar, Avatar], opening: string): Promise<stri
   return text;
 }
 
-/** LLM の返答テキストを RawTurn[] に変換。形がおかしければ RetryableError を投げる */
-function parseTurns(text: string): RawTurn[] {
+/** LLM の返答テキストを RawTurn[] に変換。count は人数。形がおかしければ RetryableError を投げる */
+function parseTurns(text: string, count: number): RawTurn[] {
   // 前後に余計な文字があっても { ... } の部分だけ取り出す
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
@@ -139,10 +141,17 @@ function parseTurns(text: string): RawTurn[] {
 
   const score = (v: unknown) => Math.min(10, Math.max(0, Math.round(Number(v) || 0)));
 
+  let previous: PlayerIndex | null = null; // 直前に話した人
   return turns.slice(0, ROUNDS * 2).map((t, i) => {
     if (typeof t?.text !== "string") throw new RetryableError(`turns[${i}].text がありません`);
+    // 話す人は、順番に回る前提で、番号はコード側で決める（AI が書いた speaker は使わない。全員が同じ回数話すように）
+    const speaker = speakerAt(i, count);
+    // 言い返した相手は AI が決める。おかしければ、直前に話した人にする
+    const target = pickTarget(t.target, speaker, previous, count);
+    previous = speaker;
     return {
-      speaker: (i % 2) as PlayerIndex, // 交互に話す前提で、番号はコード側で決める
+      speaker,
+      target,
       text: t.text,
       scores: { logic: score(t.scores?.logic), counter: score(t.scores?.counter), fun: score(t.scores?.fun) },
       comment: typeof t.comment === "string" ? t.comment : "",

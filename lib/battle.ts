@@ -1,6 +1,11 @@
 // このファイルは何をするか：
-// バトルの「ルール」を計算する関数を置く（ダメージ計算・勝敗判定・HPの推移）。
+// バトルの「ルール」を計算する関数を置く（ダメージ計算・勝敗判定・HPの推移・話す順番）。
 // LLMには点数だけ付けさせ、ダメージはここで計算する。バランス調整はこのファイルの定数をいじる。
+//
+// レスバは2〜4人。
+//   2人のとき … 1対1。交互に話し、ダメージはいつも相手が受ける
+//   3〜4人のとき … 乱戦。1人ずつ順番に話し（1 → 2 → 3 → 4 → 1 …）、発言ごとに「言い返した相手（target）」がダメージを受ける
+// 最後に残りHPがいちばん多い人が勝ち。いちばん多い人が2人以上なら引き分け。
 
 import type { Avatar, PlayerIndex, Scores, Turn } from "@/types";
 
@@ -31,25 +36,57 @@ export function calcDamage(scores: Scores, attacker: Avatar, defender: Avatar): 
   return Math.max(0, Math.round((total * attackMultiplier(attacker)) / mentalFactor(defender)));
 }
 
-/** 相手のプレイヤー番号 */
+/** 1対1のときの、相手のプレイヤー番号 */
 export const opponentOf = (p: PlayerIndex): PlayerIndex => (p === 0 ? 1 : 0);
+
+/** i 番目の発言をする人（人数 count で、順番に回す：0 → 1 → … → count-1 → 0 …） */
+export const speakerAt = (i: number, count: number): PlayerIndex => (i % count) as PlayerIndex;
+
+/**
+ * 発言の「言い返した相手」を決める。
+ * AI が書いた相手（wanted）が、ちゃんとした番号で、自分以外ならそれを使う。
+ * おかしければ、直前に話した人（最初の発言なら、次に話す人）にする。
+ */
+export function pickTarget(wanted: unknown, speaker: PlayerIndex, previous: PlayerIndex | null, count: number): PlayerIndex {
+  if (count <= 2) return opponentOf(speaker); // 1対1は、いつも相手
+  if (typeof wanted === "number" && Number.isInteger(wanted) && wanted >= 0 && wanted < count && wanted !== speaker) {
+    return wanted as PlayerIndex;
+  }
+  if (previous !== null && previous !== speaker) return previous;
+  return ((speaker + 1) % count) as PlayerIndex;
+}
+
+/** 発言がダメージを与える相手（前の形で保存されたバトルには target がないので、そのときは1対1の相手） */
+const targetOf = (t: Turn): PlayerIndex => t.target ?? opponentOf(t.speaker);
 
 /**
  * 各発言のあとの HP を配列で返す（バトル画面のアニメーション用）。
- * 戻り値の hpAfter[i] は「i 番目の発言が終わった時点の [P1のHP, P2のHP]」
+ * 戻り値の hpAfter[i] は「i 番目の発言が終わった時点の、全員の HP」（[P1のHP, P2のHP, …]）
  */
-export function hpTimeline(turns: Turn[]): [number, number][] {
-  const hp: [number, number] = [MAX_HP, MAX_HP];
+export function hpTimeline(turns: Turn[], count = 2): number[][] {
+  const hp = Array.from({ length: count }, () => MAX_HP);
   return turns.map((t) => {
-    const target = opponentOf(t.speaker);
+    const target = targetOf(t);
     hp[target] = Math.max(0, hp[target] - t.damage);
-    return [hp[0], hp[1]];
+    return [...hp];
   });
 }
 
-/** 最終HPから勝者を決める */
-export function decideWinner(turns: Turn[]): PlayerIndex | "draw" {
-  const last = hpTimeline(turns).at(-1) ?? [MAX_HP, MAX_HP];
-  if (last[0] === last[1]) return "draw";
-  return last[0] > last[1] ? 0 : 1;
+/** 最後の HP（全員分）。発言がなければ、全員 MAX_HP */
+export function finalHp(turns: Turn[], count = 2): number[] {
+  return hpTimeline(turns, count).at(-1) ?? Array.from({ length: count }, () => MAX_HP);
+}
+
+/** 最終HPから勝者を決める（いちばん多い人が2人以上なら引き分け） */
+export function decideWinner(turns: Turn[], count = 2): PlayerIndex | "draw" {
+  const last = finalHp(turns, count);
+  const best = Math.max(...last);
+  const top = last.flatMap((hp, p) => (hp === best ? [p as PlayerIndex] : []));
+  return top.length === 1 ? top[0] : "draw";
+}
+
+/** 順位（残りHPが多い順の、プレイヤー番号の並び。同じHPなら、先に参加した人が上） */
+export function ranking(turns: Turn[], count = 2): PlayerIndex[] {
+  const last = finalHp(turns, count);
+  return last.map((_, p) => p as PlayerIndex).sort((a, b) => last[b] - last[a] || a - b);
 }

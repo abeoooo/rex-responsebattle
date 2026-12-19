@@ -12,6 +12,7 @@
 
 import FollowButton from "@/components/FollowButton";
 import UserIcon from "@/components/UserIcon";
+import type { PlayerIndex } from "@/types";
 import { useState, type ReactNode } from "react";
 import {
   DM_THREADS,
@@ -51,11 +52,11 @@ export function ExplorePanel({
   players: Player[];
   battlePosts: number;
   onTrend: (trend: Trend) => void; // トレンドを押したとき（そのワードの検索結果へ）
-  onProfile: (who: 0 | 1 | string) => void; // 人を押したときにプロフィールを開く（0・1 = レスバの2人、それ以外は @ID）
+  onProfile: (who: PlayerIndex | string) => void; // 人を押したときにプロフィールを開く（番号 = レスバに出た人、それ以外は @ID）
 }) {
   const [tab, setTab] = useState<ExploreTab>("foryou");
   const users = [
-    ...players.map((p, i) => ({ name: p.name, handle: p.handle, icon: p.name.slice(0, 1), color: p.color, open: () => onProfile(i as 0 | 1) })),
+    ...players.map((p, i) => ({ name: p.name, handle: p.handle, icon: p.name.slice(0, 1), color: p.color, open: () => onProfile(i as PlayerIndex) })),
     { name: "審判", handle: "@judge", icon: "👨‍⚖️", color: undefined, open: () => onProfile("@judge") },
     { ...HACKZ, color: undefined, open: () => onProfile(HACKZ.handle) },
     ...SUGGESTED_USERS.map((u) => ({ ...u, color: undefined, open: () => onProfile(u.handle) })),
