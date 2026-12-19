@@ -1,5 +1,5 @@
 # このファイルは何をするか：
-# GitHub に push したときや PR を出したときに、自動で「lint」と「build」を実行する（CI）。
+# GitHub に push したときや PR を出したときに、自動で「lint」「test」「build」を実行する（CI）。
 # ✅ が付けばOK、❌ が付いたら PR の「Details」からエラーを見て直す（わからなければ経験者へ）。
 # デプロイ（CD）は Vercel が自動でやるので、ここではやらない。
 
@@ -30,6 +30,9 @@ jobs:
 
       - name: コードチェック（lint）
         run: npm run lint
+
+      - name: テスト（計算や質問データが壊れていないか）
+        run: npm test
 
       - name: ビルド
         run: npm run build
