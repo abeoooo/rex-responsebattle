@@ -104,11 +104,17 @@ function VideoCard({ title, url, short = false }: { title: string; url: string; 
   );
 }
 
-/** 広告カードの中身。url があるときだけ、押すとリンク先を新しいタブで開く */
+/** 広告カードの中身。image があれば画像、なければ絵文字を出す。url があるときだけ、押すとリンク先を新しいタブで開く */
 function AdCard({ ad }: { ad: AdPost }) {
   const body = (
     <>
-      <div className="flex h-28 items-center justify-center bg-gradient-to-br from-[#16181c] to-[#202327] text-5xl">{ad.cardEmoji}</div>
+      {ad.image ? (
+        // 画像がある広告（掲示板と同じスポンサーの画像）。白い背景の上に、画像全体が見えるように出す
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={ad.image} alt={ad.name} className="h-40 w-full bg-white object-contain p-3" />
+      ) : (
+        <div className="flex h-28 items-center justify-center bg-gradient-to-br from-[#16181c] to-[#202327] text-5xl">{ad.cardEmoji}</div>
+      )}
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <p className="truncate text-[14px] font-bold">{ad.cardTitle}</p>
         <span className="shrink-0 rounded-full bg-[#eff3f4] px-4 py-1.5 text-[14px] font-bold text-[#0f1419]">{ad.button}</span>
