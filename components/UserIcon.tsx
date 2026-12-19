@@ -41,10 +41,23 @@ const AVATAR_HANDLES = new Set([
   "@shinpan_fan",
   "@shinya_fukurou",
   "@kuuki_yomu",
+  // 新しく足した一般のアカウント（X の初期アイコンに近い、グレーのシルエット）
+  "@nekojarashi_nou",
+  "@shinya_jisui",
+  "@toshokan_hito",
+  "@inu_sanpo",
+  "@densha_nemuri",
+  "@jitensha_tsukin",
+  "@weekend_piano",
+  "@kanyou_shokubutsu",
 ]);
 const SPECIAL_ICONS: Record<string, string> = {
   "@hackz_nakanohito_ch": "/hackz_nakanohito_icon.jpg",
   "@progateJP": "/avatars/progateJP.jpg", // Progate（スポンサー）のアイコン画像
+  "@dip_pr_": "/avatars/dip_pr_.png", // ディップ株式会社のアイコン画像
+  "@techhouse_works": "/avatars/techhouse_works.png", // TechHouse.Works株式会社のアイコン画像
+  "@rizap_tech_pr": "/avatars/rizap_tech_pr.png", // RIZAPテクノロジーズ株式会社のアイコン画像
+  "@nulabjp": "/avatars/nulabjp.png", // 株式会社ヌーラボのアイコン画像
 };
 
 /** @ID からアイコン画像のパスを返す（なければ undefined） */

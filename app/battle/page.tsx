@@ -15,9 +15,8 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Button from "@/components/Button";
 import { AdPostView, FillerPost, SimplePost } from "@/components/FillerPost";
 import { LeftSidebar, RightSidebar } from "@/components/DesktopSidebars";
 import FocusPost from "@/components/FocusPost";
@@ -51,6 +50,7 @@ import {
 import { useGame } from "@/context/GameContext";
 import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } from "@/lib/players";
 import { ROUNDS } from "@/lib/prompt";
+import ThemeStyle from "@/components/ThemeStyle";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const TURN_INTERVAL_MS = 2500; // 次の発言を出すまでの時間
@@ -118,12 +118,13 @@ const HOME_TABS: { key: HomeTab; label: string }[] = [
 // SNSアプリっぽい文字（パソコン・スマホに最初から入っている文字を使う）
 const SNS_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "Hiragino Sans", "Noto Sans JP", sans-serif';
 // 下のナビゲーション（左から ホーム・見つける・通知・メッセージ・プロフィール）。icon は SVG の線の形
-const NAV: { view: "home" | "explore" | "notifications" | "messages" | "profile"; label: string; icon: string }[] = [
+const NAV: { view: "home" | "explore" | "notifications" | "messages" | "profile" | "board"; label: string; icon: string }[] = [
   { view: "home", label: "ホーム", icon: "M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" },
   { view: "explore", label: "見つける", icon: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" },
   { view: "notifications", label: "通知", icon: "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" },
   { view: "messages", label: "メッセージ", icon: "M3 6h18v12H3zM3 6l9 7 9-7" },
   { view: "profile", label: "プロフィール", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" },
+  { view: "board", label: "掲示板", icon: "M4 5h16v11H8l-4 4z" }, // 押すと /thread（掲示板）へ移る。画面の切り替えではない
 ];
 // いまの画面のとき、下のナビゲーションのどれを光らせるか
 const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
@@ -138,19 +139,120 @@ const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
   search: "explore",
 };
 
-// 読み込み中・エラーのときの黒背景（いつもの Screen に入れる）
-function DarkScreen({ children }: { children: ReactNode }) {
+
+/**
+ * 最初のつぶやき（1レス目）を、ふつうのタイムラインの一番上に打つ画面。
+ * 下には、いつものタイムラインの投稿（関係ない人たちの投稿）を並べる。
+ * 「ポストする」を押すと、そのつぶやきがレスバの1レス目になり、2レス目以降は AI が返す。
+ */
+function OpeningTimeline({
+  name,
+  onSubmit,
+  posted,
+  error,
+  onRetry,
+}: {
+  name: string;
+  onSubmit?: (text: string) => void; // 打つ前：ポストを送る
+  posted?: string; // 打った後：自分の投稿を、タイムラインの一番上に出したままにする
+  error?: string | null; // 返事の取得に失敗したときの文
+  onRetry?: () => void;
+}) {
+  const [text, setText] = useState("");
+  const trimmed = text.trim();
+  const MAX = 60;
+  const ratio = Math.min(text.length / MAX, 1); // 文字数の輪（ぐるっと回る印）の割合
+  const RING = 2 * Math.PI * 9; // 輪の円周（半径9）
   return (
-    <div className="min-h-dvh bg-black text-[#e7e9ea]">
-      <Screen>{children}</Screen>
+    <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
+      <ThemeStyle />
+      <div className="flex w-full max-w-md flex-col md:max-w-[600px] md:border-x md:border-[#2f3336]">
+        <header className="sticky top-0 z-10 flex h-[53px] items-center justify-center border-b border-[#2f3336] bg-black/65 backdrop-blur-md">
+          <span className="text-[15px] font-bold">ホーム</span>
+        </header>
+
+        {/* 打った後：自分の投稿を一番上に出したまま、相手の返事を待つ */}
+        {posted !== undefined && (
+          <>
+            <FillerPost post={{ name, handle: "@player1", icon: name.slice(0, 1), text: posted, likes: 0 }} time="いま" postId="my-opening" iconColor="bg-[#f4212e]" />
+            <div className="flex flex-col items-center gap-3 border-b border-[#2f3336] px-4 py-6 text-sm text-[#71767b]">
+              {error ? (
+                <>
+                  <p className="text-center text-[#f4212e]">{error}</p>
+                  {onRetry && (
+                    <button type="button" onClick={onRetry} className="rounded-full border border-[#536471] px-4 py-1.5 font-bold text-[#e7e9ea] active:opacity-70">
+                      もう一度
+                    </button>
+                  )}
+                </>
+              ) : (
+                <p className="animate-pulse">相手の分身が返事を考えています…</p>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* 打つ前：いつものタイムラインの一番上にある、ツイート欄 */}
+        {posted === undefined && onSubmit && (
+        <div className="flex gap-3 border-b border-[#2f3336] px-4 pt-3">
+          <UserIcon handle="@player1" icon={name.slice(0, 1)} color="bg-[#f4212e]" size={40} textClass="text-base" />
+          <div className="min-w-0 flex-1 pb-3">
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              maxLength={MAX}
+              rows={2}
+              placeholder="いまどうしてる？"
+              className="w-full resize-none bg-transparent pt-2 text-[20px] leading-snug text-[#e7e9ea] outline-none placeholder:text-[#71767b]"
+            />
+            <div className="flex items-center justify-end gap-3 pt-2">
+              {/* 文字数の輪（残りが少なくなると見てわかる） */}
+              <svg viewBox="0 0 24 24" className="h-6 w-6 -rotate-90" aria-label={`${text.length}/${MAX}文字`}>
+                <circle cx="12" cy="12" r="9" fill="none" stroke="#2f3336" strokeWidth="2.5" />
+                <circle cx="12" cy="12" r="9" fill="none" stroke="#1d9bf0" strokeWidth="2.5" strokeDasharray={`${RING * ratio} ${RING}`} />
+              </svg>
+              <button
+                type="button"
+                disabled={trimmed.length === 0}
+                onClick={() => onSubmit(trimmed)}
+                className="rounded-full bg-[#1d9bf0] px-5 py-2 text-[15px] font-bold text-white active:bg-[#1a8cd8] disabled:opacity-50"
+              >
+                ポストする
+              </button>
+            </div>
+          </div>
+        </div>
+
+        )}
+
+        {/* ふつうのタイムラインの投稿（関係ない人たち） */}
+        {FILLER_POSTS.map((p, i) => (
+          <FillerPost key={`pre-${i}`} post={p} time={FILLER_TIMES[i] ?? "1時間"} postId={`pre-${i}`} />
+        ))}
+      </div>
     </div>
   );
 }
 
 export default function BattlePage() {
   const router = useRouter();
-  const { avatars, battle, loaded, setBattle } = useGame();
+  const { avatars, opening, battle, loaded, setOpening, setBattle } = useGame();
   const [error, setError] = useState<string | null>(null);
+  // 過去にレスバをしたアカウント（タイムラインに流す）。取れなくても画面は普通に出す
+  const [pastAccounts, setPastAccounts] = useState<{ name: string; type: string; discordName: string | null }[]>([]);
+  useEffect(() => {
+    fetch("/api/rooms/past")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((list) => setPastAccounts(Array.isArray(list) ? list : []))
+      .catch(() => setPastAccounts([]));
+  }, []);
+  const pastPosts = pastAccounts.map((p, i) => ({
+    name: p.discordName ?? p.name,
+    handle: `@past_${i}`,
+    icon: p.name.slice(0, 1),
+    text: `${p.type}の分身で、レスバに参加しました。`,
+    likes: 0,
+  }));
   const [shown, setShown] = useState(0); // 表示済みの発言数
   const [view, setView] = useState<View>({ name: "home" }); // いま表示している画面
   const [homeTab, setHomeTab] = useState<HomeTab>("recommend"); // ホームのタブ
@@ -167,13 +269,13 @@ export default function BattlePage() {
 
   // バトルを API から取得
   const fetchBattle = useCallback(async () => {
-    if (!avatars) return;
+    if (!avatars || !opening) return;
     setError(null);
     try {
       const res = await fetch("/api/battle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatars }),
+        body: JSON.stringify({ avatars, opening }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "エラーが発生しました");
@@ -182,7 +284,7 @@ export default function BattlePage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "エラーが発生しました");
     }
-  }, [avatars, setBattle]);
+  }, [avatars, opening, setBattle]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -190,12 +292,13 @@ export default function BattlePage() {
       router.replace("/");
       return;
     }
+    if (!opening) return; // 最初のつぶやきを打つまでは作らない（打つ画面を出す）
     // まだバトルがない、または前の設定（レスが少ないとき）に作ったバトルが残っていたら、作り直す
     if ((!battle || battle.turns.length < ROUNDS * 2) && !requested.current) {
       requested.current = true; // 二重に呼ばないようにする
       fetchBattle();
     }
-  }, [loaded, avatars, battle, fetchBattle, router]);
+  }, [loaded, avatars, opening, battle, fetchBattle, router]);
 
   // 発言を1つずつ表示（最初のつぶやきだけ出して、スレッドが開かれるまでは続きを出さない）
   useEffect(() => {
@@ -243,28 +346,24 @@ export default function BattlePage() {
 
   if (!avatars) return null;
 
-  // ===== エラー =====
-  if (error) {
+  // ===== 最初のつぶやきを打つ（まだ打っていないとき）：ふつうのタイムラインに打つ =====
+  if (!opening) {
     return (
-      <DarkScreen>
-        <p className="text-center text-[#f4212e]">{error}</p>
-        <Button variant="secondary" onClick={fetchBattle}>
-          もう一度
-        </Button>
-      </DarkScreen>
+      <OpeningTimeline
+        name={avatars[0].name}
+        onSubmit={(text) => {
+          requested.current = false; // 新しいつぶやきで、バトルを作り直す
+          setShown(0);
+          setBattle(null);
+          setOpening(text);
+        }}
+      />
     );
   }
 
-  // ===== 読み込み中（古いバトルを作り直している間も） =====
-  if (!battle || battle.turns.length < ROUNDS * 2) {
-    return (
-      <DarkScreen>
-        <div className="flex flex-1 flex-col items-center justify-center gap-3">
-          <p className="animate-pulse text-5xl">💬</p>
-          <p className="font-bold">分身たちが口論の準備中…</p>
-        </div>
-      </DarkScreen>
-    );
+  // ===== 返事を待っている間（失敗したときも）：自分の投稿をタイムラインに出したまま =====
+  if (error || !battle || battle.turns.length < ROUNDS * 2) {
+    return <OpeningTimeline name={avatars[0].name} posted={opening} error={error} onRetry={fetchBattle} />;
   }
 
   // ===== ここからバトル表示 =====
@@ -511,6 +610,9 @@ export default function BattlePage() {
         {adPost(7)}
         {adPost(8)}
         {adPost(9)}
+        {pastPosts.map((p, i) => (
+          <FillerPost key={`past-${i}`} post={p} time="過去" postId={`past-${i}`} />
+        ))}
       </>
     ) : (
       // フォロー中：レスバに出た人と審判の投稿だけ
@@ -740,7 +842,13 @@ export default function BattlePage() {
 
   const title = TAB_TITLES[view.name];
   const unread = view.name === "notifications" ? 0 : notifCount - seenNotifs; // まだ見ていない通知の数
-  const openNav = (n: (typeof NAV)[number]["view"]) => go(n === "profile" ? { name: "profile", who: 0 } : { name: n });
+  const openNav = (n: (typeof NAV)[number]["view"]) => {
+    if (n === "board") {
+      router.push("/thread");
+      return;
+    }
+    go(n === "profile" ? { name: "profile", who: 0 } : { name: n });
+  };
   // パソコンの右の列に出すトレンド（1位は #レスバ）とおすすめユーザー
   const sideTrends = [{ category: "いま話題・トレンド", name: "#レスバ", posts: `${(turns.length * 1234 + 8000).toLocaleString()}件のポスト` }, ...FOR_YOU_TRENDS].slice(0, 5);
   // おすすめユーザー：自分（プレイヤー1）以外のレスバの相手 → 審判 → ハックツ
@@ -756,7 +864,8 @@ export default function BattlePage() {
   return (
     <InteractionsContext.Provider value={interactions}>
       {/* スマホ：真ん中の列だけ（下にナビゲーション）。パソコン（md 以上）：左にナビ、真ん中にタイムライン、右（lg 以上）にトレンド */}
-      <div className="min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
+      <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
+        <ThemeStyle />
         <LeftSidebar
           className="hidden md:flex"
           items={NAV.map((n) => ({
@@ -871,8 +980,8 @@ export default function BattlePage() {
             )}
           </div>
 
-          {/* 下に固定するナビゲーション（ホーム・見つける・通知・メッセージ・プロフィール）。スマホだけ（パソコンは左の列） */}
-          <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto grid h-[53px] w-full max-w-md grid-cols-5 border-t border-[#2f3336] bg-black/85 backdrop-blur-md md:hidden">
+          {/* 下に固定するナビゲーション（ホーム・見つける・通知・メッセージ・プロフィール・掲示板）。スマホだけ（パソコンは左の列） */}
+          <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto grid h-[53px] w-full max-w-md grid-cols-6 border-t border-[#2f3336] bg-black/85 backdrop-blur-md md:hidden">
             {NAV.map((n) => {
               const active = NAV_OF[view.name] === n.view;
               return (

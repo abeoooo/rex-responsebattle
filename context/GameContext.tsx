@@ -18,6 +18,7 @@ import type { Avatar, Battle } from "@/types";
 type GameState = {
   myAvatar: Avatar | null; // 自分の分身。診断が終わるまでは null
   avatars: Avatar[] | null; // バトルする分身（2〜4体）。そろうまでは null
+  opening: string | null; // 自分が打つ最初のつぶやき（1レス目）。打つまでは null
   battle: Battle | null; // バトルが終わるまでは null
 };
 
@@ -25,12 +26,13 @@ type GameContextValue = GameState & {
   loaded: boolean; // sessionStorage からの読み込みが終わったか
   setMyAvatar: (myAvatar: Avatar | null) => void;
   setAvatars: (avatars: Avatar[] | null) => void;
+  setOpening: (opening: string | null) => void;
   setBattle: (battle: Battle | null) => void;
   reset: () => void; // 最初からやり直す
 };
 
 const STORAGE_KEY = "rex-game-state";
-const EMPTY_STATE: GameState = { myAvatar: null, avatars: null, battle: null };
+const EMPTY_STATE: GameState = { myAvatar: null, avatars: null, opening: null, battle: null };
 const GameContext = createContext<GameContextValue | null>(null);
 
 export function GameProvider({ children }: { children: ReactNode }) {
@@ -59,6 +61,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     loaded,
     setMyAvatar: (myAvatar) => setState((s) => ({ ...s, myAvatar })),
     setAvatars: (avatars) => setState((s) => ({ ...s, avatars })),
+    setOpening: (opening) => setState((s) => ({ ...s, opening })),
     setBattle: (battle) => setState((s) => ({ ...s, battle })),
     reset: () => setState(EMPTY_STATE),
   };
