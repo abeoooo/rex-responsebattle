@@ -1,7 +1,7 @@
 // このファイルは何をするか：
 // スマホの入口（/join?room=部屋コード）。PC の待機画面の QR コードを読むと、ここが開く。
 // 部屋に入れるかを確かめて、部屋コードを覚えてから、トップ画面（/）へ進む。
-// Discord ログインが有効なときは、その前に Discord のログイン画面をはさむ（ログインが済んだら、ここに戻ってくる）。
+// Discord ログインが有効なときは、その前に「Discord でログイン」のボタンを出す（ログインが済んだら、ここに戻ってくる）。
 // 入れないとき（部屋がない・満員・もう始まっている）は、理由を表示する。
 //
 // ※ レスバ（口論バトル）のことは内緒なので、画面に出す文言に「分身」「レスバ」「バトル」などを入れないこと。
@@ -11,14 +11,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Screen from "@/components/Screen";
-import { fetchMe, loginUrl } from "@/lib/authClient";
+import { fetchMe, prepareLogin } from "@/lib/authClient";
 import { fetchRoom, setJoinedRoomCode } from "@/lib/roomClient";
-
-const LOGIN_TRIED_KEY = "rex-login-tried"; // ログイン画面へ1回送った印（うまくいかないときに、何度も行き来しないようにする）
 
 export default function JoinPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [loginUrl, setLoginUrl] = useState<string | null>(null); // 入っていれば「Discord でログイン」のボタンを出す
+  const [loginFailed, setLoginFailed] = useState(false); // さっきのログインが失敗して戻ってきた
   const checked = useRef(false);
 
   useEffect(() => {
@@ -28,13 +28,14 @@ export default function JoinPage() {
     const check = async () => {
       setJoinedRoomCode(null); // 前に入った部屋を覚えたままにしない（入れなかったときに古い部屋へ送らないため）
       const query = new URLSearchParams(window.location.search);
-      if (query.get("login") === "failed") {
-        setError("Discord のログインができませんでした。もう一度 QR コードを読み取ってください。");
-        return;
-      }
+      const failed = query.get("login") === "failed";
       const code = query.get("room");
       if (!code) {
-        setError("部屋コードがありません。PC の画面の QR コードを読み取ってください。");
+        setError(
+          failed
+            ? "Discord のログインができませんでした。もう一度 QR コードを読み取ってください。"
+            : "部屋コードがありません。PC の画面の QR コードを読み取ってください。",
+        );
         return;
       }
       try {
@@ -44,19 +45,14 @@ export default function JoinPage() {
         } else if (room.participants.length >= room.maxPlayers) {
           setError("この部屋は満員です。");
         } else {
-          // Discord ログインが有効で、まだログインしていなければ、先にログインしてもらう
+          // Discord ログインが有効で、まだログインしていなければ、先にログインしてもらう。
+          // 自動では移動させず、ボタンを押してもらう（押して進むと、スマホでは Discord のアプリが開く）
           const me = await fetchMe();
           if (me.enabled && !me.user) {
-            if (sessionStorage.getItem(LOGIN_TRIED_KEY)) {
-              sessionStorage.removeItem(LOGIN_TRIED_KEY);
-              setError("Discord のログインができませんでした。もう一度 QR コードを読み取ってください。");
-              return;
-            }
-            sessionStorage.setItem(LOGIN_TRIED_KEY, "1");
-            window.location.href = loginUrl(`/join?room=${room.code}`);
+            setLoginFailed(failed);
+            setLoginUrl(await prepareLogin(`/join?room=${room.code}`));
             return;
           }
-          sessionStorage.removeItem(LOGIN_TRIED_KEY);
           setJoinedRoomCode(room.code);
           router.replace("/");
         }
@@ -76,6 +72,22 @@ export default function JoinPage() {
               <p className="text-5xl">🚪</p>
               <p className="text-lg font-bold">{error}</p>
               <p className="text-sm text-zinc-400">PC の画面をもう一度確認してください。</p>
+            </>
+          ) : loginUrl ? (
+            <>
+              <p className="text-5xl">👋</p>
+              <p className="text-2xl font-black">Discord でログイン</p>
+              <p className="leading-relaxed text-zinc-300">
+                診断の結果に、名前とアイコンを表示します。
+                <br />
+                それ以外の情報は使いません。
+              </p>
+              {loginFailed && <p className="text-sm font-bold text-rose-300">ログインできませんでした。もう一度お試しください。</p>}
+              {/* ふつうのリンクにしている。指で押して進むと、スマホでは Discord のアプリが開く */}
+              <a href={loginUrl} className="mt-2 w-full rounded-full bg-white py-4 font-bold text-black active:bg-zinc-300">
+                Discord でログインする
+              </a>
+              <p className="text-sm text-zinc-500">Discord のアプリが開きます。「認証」を押すと、診断に進みます。</p>
             </>
           ) : (
             <>

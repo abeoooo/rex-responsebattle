@@ -9,8 +9,14 @@ import { NextResponse } from "next/server";
 import { SESSION_MAX_AGE_SEC, readCookie, safeNextPath, signSession, toSessionUser } from "@/lib/authRules";
 import { OAUTH_STATE_COOKIE, SESSION_COOKIE, callbackUrl, getAuthConfig, isHttps, type AuthConfig } from "@/lib/authServer";
 
-/** ログインに失敗したときに戻す先。スマホの入口（/join）が理由を表示する */
-const FAILED_PATH = "/join?login=failed";
+/**
+ * ログインに失敗したときに戻す先。スマホの入口（/join）が理由を表示する。
+ * 入口から来ていたとき（next が /join?room=…）は、部屋コードを付けたまま戻して、その場でやり直せるようにする
+ */
+function failedPath(next: string | undefined): string {
+  const path = safeNextPath(next);
+  return path.startsWith("/join?") ? `${path}&login=failed` : "/join?login=failed";
+}
 
 /** Discord に、ログインした人の情報を聞く */
 async function fetchDiscordUser(req: Request, config: AuthConfig, code: string): Promise<unknown> {
@@ -36,8 +42,9 @@ async function fetchDiscordUser(req: Request, config: AuthConfig, code: string):
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
+  let saved: { state?: string; next?: string } = {};
   const failed = () => {
-    const res = NextResponse.redirect(new URL(FAILED_PATH, req.url));
+    const res = NextResponse.redirect(new URL(failedPath(saved.next), req.url));
     res.cookies.delete({ name: OAUTH_STATE_COOKIE, path: "/api/auth" });
     return res;
   };
@@ -46,7 +53,6 @@ export async function GET(req: Request) {
   if (!config) return failed();
 
   // 合言葉を確かめる（Cookie に入れたものと、Discord から戻ってきたものが同じか）
-  let saved: { state?: string; next?: string } = {};
   try {
     saved = JSON.parse(readCookie(req.headers.get("cookie"), OAUTH_STATE_COOKIE) ?? "{}");
   } catch {
