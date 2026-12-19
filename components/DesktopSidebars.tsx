@@ -26,8 +26,10 @@ export function LeftSidebar({
   onMe,
   finished,
   onResult,
+  resultLabel = "結果を見る",
   className = "",
 }: {
+  resultLabel?: string; // 終わったあとのボタンの文字（投票中は「投票へ」）
   items: SideNavItem[];
   me: { name: string; handle: string; color: string }; // 自分（プレイヤー1）
   onMe: () => void; // 自分のアカウントを押したとき（プロフィールへ）
@@ -69,7 +71,7 @@ export function LeftSidebar({
             finished ? "hover:bg-[#1a8cd8]" : "cursor-default"
           }`}
         >
-          <span className="hidden xl:inline">{finished ? "結果を見る" : "ポストする"}</span>
+          <span className="hidden xl:inline">{finished ? resultLabel : "ポストする"}</span>
           <span className="text-2xl xl:hidden">{finished ? "🏆" : "+"}</span>
         </button>
       </div>
