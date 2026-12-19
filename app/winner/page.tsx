@@ -2,7 +2,7 @@
 // 勝敗表示画面（/winner）。バトル画面と同じ黒背景で、SNSの投稿スレッド風に結果を見せる。
 // 1. 勝者の最後の発言を「決め台詞」として投稿のように大きく表示
 // 2. その投稿への返信として、審判の勝利宣言を表示
-// 3. 2人の残りHP・与えたダメージ・発言数を並べる
+// 3. 全員（2〜4人）の残りHP・与えたダメージ・発言数を、残りHPが多い順に並べる（3人以上なら順位も出す）
 // 「もう一回」でトップ画面へ戻る。
 
 "use client";
@@ -13,15 +13,16 @@ import Button from "@/components/Button";
 import Screen from "@/components/Screen";
 import UserIcon from "@/components/UserIcon";
 import { useGame } from "@/context/GameContext";
-import { MAX_HP, hpTimeline } from "@/lib/battle";
+import { MAX_HP, finalHp, ranking } from "@/lib/battle";
+import { PLAYER_HANDLES } from "@/lib/players";
 import type { PlayerIndex, Turn } from "@/types";
 
-const ICON_COLOR = ["bg-rose-500", "bg-sky-500"] as const; // プレイヤー1 = 赤、プレイヤー2 = 青
-const BAR_COLOR = ["bg-rose-500", "bg-sky-500"] as const;
+// プレイヤー1 = 赤、2 = 青、3 = 緑、4 = 紫（バトル画面と同じ順番）
+const PLAYER_TONES = ["bg-rose-500", "bg-sky-500", "bg-emerald-500", "bg-violet-500"] as const;
 
 /** 丸いアイコン（バトル画面と同じアイコン画像。画像がなければ名前の1文字目） */
 function Icon({ name, player, size = 48 }: { name: string; player: PlayerIndex; size?: number }) {
-  return <UserIcon handle={player === 0 ? "@player1" : "@player2"} icon={name.slice(0, 1)} color={ICON_COLOR[player]} size={size} textClass={size >= 48 ? "text-xl" : "text-base"} />;
+  return <UserIcon handle={PLAYER_HANDLES[player]} icon={name.slice(0, 1)} color={PLAYER_TONES[player]} size={size} textClass={size >= 48 ? "text-xl" : "text-base"} />;
 }
 
 /** プレイヤーごとの合計（与えたダメージ・面白さの合計・発言数） */
@@ -45,13 +46,15 @@ export default function WinnerPage() {
   if (!battle) return null;
 
   const { avatars, turns } = battle;
-  const finalHp = hpTimeline(turns).at(-1) ?? [MAX_HP, MAX_HP];
+  const count = avatars.length;
+  const hp = finalHp(turns, count); // 全員の最後のHP
+  const order = ranking(turns, count); // 残りHPが多い順
   const isDraw = battle.winner === "draw";
   const winnerIndex = isDraw ? null : (battle.winner as PlayerIndex);
   const winner = winnerIndex === null ? null : avatars[winnerIndex];
   // 勝者が最後にした発言 = 決め台詞
   const lastTurn = winnerIndex === null ? undefined : turns.filter((t) => t.speaker === winnerIndex).at(-1);
-  const knockedOut = winnerIndex !== null && finalHp[winnerIndex === 0 ? 1 : 0] === 0; // 相手のHPを0にしたか
+  const knockedOut = winnerIndex !== null && hp.every((h, p) => p === winnerIndex || h === 0); // ほかの全員のHPを0にしたか
 
   const again = () => {
     reset();
@@ -107,12 +110,13 @@ export default function WinnerPage() {
           )}
         </div>
 
-        {/* 2人の成績 */}
+        {/* 全員の成績（残りHPが多い順。3人以上なら順位も出す） */}
         <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800 p-4">
-          {([0, 1] as const).map((p) => {
+          {order.map((p, rank) => {
             const t = totals(turns, p);
             return (
               <div key={p} className="flex items-center gap-3">
+                {count >= 3 && <span className="w-7 shrink-0 text-center text-sm font-black text-zinc-400">{rank + 1}位</span>}
                 <Icon name={avatars[p].name} player={p} size={36} />
                 <div className="min-w-0 flex-1">
                   <div className="flex justify-between text-sm">
@@ -120,12 +124,12 @@ export default function WinnerPage() {
                       {avatars[p].name}
                       {p === winnerIndex && " 👑"}
                     </span>
-                    <span className="text-zinc-400">
-                      HP {finalHp[p]} / {MAX_HP}
+                    <span className="shrink-0 text-zinc-400">
+                      HP {hp[p]} / {MAX_HP}
                     </span>
                   </div>
                   <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
-                    <div className={`h-full ${BAR_COLOR[p]}`} style={{ width: `${(finalHp[p] / MAX_HP) * 100}%` }} />
+                    <div className={`h-full ${PLAYER_TONES[p]}`} style={{ width: `${(hp[p] / MAX_HP) * 100}%` }} />
                   </div>
                   <div className="mt-1 flex gap-4 text-xs text-zinc-500">
                     <span>💬 {t.count}</span>
