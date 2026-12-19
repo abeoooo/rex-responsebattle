@@ -53,7 +53,7 @@ import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
-const TURN_INTERVAL_MS = 2500; // 次の発言を出すまでの時間
+const TURN_INTERVAL_MS = 3500; // 次の発言を出すまでの時間
 const HANDLES = PLAYER_HANDLES; // 分身の @ID（プレイヤー1〜4。lib/players.ts）
 const SPECTATORS_PER_POST = 3; // 投稿の詳細に出す観客のコメントの数
 const GROW_MS = 12000; // 投稿してから、いいね等が伸びきるまでの時間
