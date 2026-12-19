@@ -7,6 +7,8 @@
 //   データ（myAvatar.profile）には入っているので、会場の画面ではそのまま使える。
 // 診断はやり直さない前提なので、「もう一度診断する」ボタンは置かない。
 //
+// Discord でログインしている人は、名前の横に Discord のアイコンを出す。
+//
 // QR コードから来た人（部屋に入っている人）は、この画面を開いたときに結果を会場の画面へ送る。
 // 送れなかったとき（満員・締め切り・電波が悪い）は、理由と「もう一度送る」ボタンを出す。
 
@@ -17,6 +19,7 @@ import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
+import { fetchMe } from "@/lib/authClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, strengthOf, type AxisKey } from "@/lib/diagnosis";
 import { getJoinedRoomCode, submitAvatarToRoom } from "@/lib/roomClient";
 import type { Avatar } from "@/types";
@@ -42,6 +45,19 @@ export default function ResultPage() {
   const [sendError, setSendError] = useState("");
   const [sendCount, setSendCount] = useState(0); // 「もう一度送る」を押した回数。増えると、下の処理がもう一度動く
   const sending = useRef(false); // 送っている途中か（二重に送らないための目印）
+  const [iconUrl, setIconUrl] = useState<string | null>(null); // Discord のアイコン。ログインしていなければ null
+
+  // Discord でログインしている人のアイコンを調べる。Discord の画像置き場のものだけを表示する
+  useEffect(() => {
+    let cancelled = false;
+    fetchMe().then((me) => {
+      const url = me.user?.iconUrl ?? "";
+      if (!cancelled && url.startsWith("https://cdn.discordapp.com/")) setIconUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // 診断結果がない（直接URLを開いた・古いデータが残っている等）ならトップへ戻す
   const ready = !!myAvatar?.profile;
@@ -76,7 +92,7 @@ export default function ResultPage() {
           <h1 className="text-2xl font-black">診断結果</h1>
           <p className="text-sm text-zinc-500">あなたの性格タイプがわかりました。</p>
         </div>
-        <ResultCard avatar={myAvatar} colors={COLORS} />
+        <ResultCard avatar={myAvatar} colors={COLORS} iconUrl={iconUrl} />
         {sendStatus === "failed" ? (
           // 会場の画面へ送れなかったとき：理由と、送り直すボタン
           <div className="space-y-3 rounded-2xl border border-rose-900 bg-rose-950 p-4">
@@ -127,7 +143,7 @@ async function trySend(avatar: Avatar): Promise<string | null> {
   }
 }
 
-function ResultCard({ avatar, colors }: { avatar: Avatar; colors: typeof COLORS }) {
+function ResultCard({ avatar, colors, iconUrl }: { avatar: Avatar; colors: typeof COLORS; iconUrl: string | null }) {
   const p = avatar.profile;
   const archetype = archetypeOf(p.scores);
 
@@ -143,11 +159,18 @@ function ResultCard({ avatar, colors }: { avatar: Avatar; colors: typeof COLORS 
 
       {/* 下半分：タイプの説明と、4つの軸のスコア */}
       <div className="space-y-5 p-4">
-        <div>
-          <p className="text-lg font-bold">{avatar.name} さんのタイプ</p>
-          <p className="text-sm text-zinc-400">
-            {p.archetype}：{archetype.description}
-          </p>
+        <div className="flex items-center gap-3">
+          {iconUrl && (
+            // Discord のアイコン。外のサイトの画像なので、Next.js の画像の仕組み（next/image）は使わず、そのまま表示する
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={iconUrl} alt="" className="size-14 shrink-0 rounded-full bg-zinc-800 object-cover" />
+          )}
+          <div className="min-w-0">
+            <p className="text-lg leading-snug font-bold break-words">{avatar.name} さんのタイプ</p>
+            <p className="text-sm text-zinc-400">
+              {p.archetype}：{archetype.description}
+            </p>
+          </div>
         </div>
 
         {/* 各軸のスコア（-9〜+9）。真ん中から、寄っている側にバーが伸びる */}
