@@ -11,17 +11,19 @@
 //   AI を呼ぶとお金がかかるので、立てる間隔はゆっくりにして、1回開いているあいだに立てる数にも上限を付けている。
 // ※ どの画面からここへ来るか（アプリのどこに置くか）は、あとで決める。
 // ※ この端末で診断した分身（myAvatar）がいれば、住人の1人目をその分身にして「あなた」の印を付ける。
-// ※ 本物の掲示板っぽくするため、広告として YouTube の動画（data/ads.ts）を出す。
+// ※ 本物の掲示板っぽくするため、広告（data/ads.ts）を出す。YouTube の動画と、会社のサイトへのリンクを交互に出す。
 //   一覧の上に1つ、スレッドのタイトルの下に1つ、レス AD_EVERY 件ごとに1つ、画面の下に固定で1つ（× で閉じられる）。
+//   PC のように画面が広いときは、真ん中の掲示板の左右の空白にも、縦に並べた広告欄（SideRail）を出す。
 
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Screen from "@/components/Screen";
 import ThreadPost from "@/components/ThreadPost";
+import { AdCard, LinkAdCard } from "@/components/LinkAd";
 import { VideoAdBanner, VideoAdCard } from "@/components/VideoAd";
 import { useGame } from "@/context/GameContext";
-import { AD_EVERY, BANNER_AD, videoAdAt } from "@/data/ads";
+import { AD_EVERY, BANNER_AD, LINK_ADS, VIDEO_ADS, adAt } from "@/data/ads";
 import { MOCK_BOARD, type Resident, type ThreadData } from "@/data/thread";
 import { requestNewThread } from "@/lib/threadClient";
 
@@ -132,7 +134,7 @@ export default function ThreadPage() {
   return (
     // 昔ながらの文字だけの掲示板のように、薄いグレーの背景に黒い文字で出す
     // （下に固定した広告があるあいだは、最後の行が広告に隠れないよう、下にすき間を空ける）
-    <div className={`min-h-dvh bg-[#efefef] text-black ${bannerClosed ? "" : "pb-28"}`}>
+    <div className={`relative min-h-dvh bg-[#efefef] text-black ${bannerClosed ? "" : "pb-28"}`}>
       <Screen>
         {/* 上：板の名前（スレッドを開いているときは一覧に戻るボタン）と、自動で書き込まれていることを示す印 */}
         <header className="-mx-5 -mt-8 flex items-center justify-between border-b border-zinc-400 bg-[#e0e0e0] px-5 py-2 text-sm">
@@ -150,7 +152,13 @@ export default function ThreadPage() {
         </header>
 
         {openThread ? (
-          <ThreadView thread={openThread} residents={residents} bottomRef={bottomRef} />
+          <ThreadView
+            thread={openThread}
+            residents={residents}
+            bottomRef={bottomRef}
+            // スレッドごとに広告の始まる位置をずらして、いろいろな広告が出るようにする
+            adOffset={1 + threads.indexOf(openThread) * 2}
+          />
         ) : (
           <BoardView
             boardName={board.name}
@@ -162,9 +170,38 @@ export default function ThreadPage() {
         )}
       </Screen>
 
+      {/* PC のように画面が広いときだけ、左右の空白に広告欄を出す（左：会社の広告、右：動画） */}
+      <SideRail side="left">
+        {LINK_ADS.map((ad) => (
+          <LinkAdCard key={ad.url} ad={ad} />
+        ))}
+      </SideRail>
+      <SideRail side="right">
+        {VIDEO_ADS.map((ad) => (
+          <VideoAdCard key={ad.videoId} ad={ad} />
+        ))}
+      </SideRail>
+
       {/* 画面の下に固定した広告 */}
       {!bannerClosed && <VideoAdBanner ad={BANNER_AD} onClose={() => setBannerClosed(true)} />}
     </div>
+  );
+}
+
+/**
+ * 真ん中の掲示板の左右の空白に出す、縦長の広告欄。画面の横幅が lg（1024px）以上のときだけ出す。
+ * 掲示板の幅（max-w-md = 28rem）の外側に、すき間（1.5rem）を空けて、幅 14rem の欄を置く。
+ * 欄はページの中に置くので、真ん中の掲示板をスクロールすると一緒に動く。
+ */
+function SideRail({ side, children }: { side: "left" | "right"; children: ReactNode }) {
+  const position = side === "left" ? "left-[calc(50%-29.5rem)]" : "right-[calc(50%-29.5rem)]";
+  return (
+    <aside
+      className={`absolute top-12 hidden w-56 space-y-4 pb-28 lg:block ${position}`}
+    >
+      <p className="text-center text-xs text-zinc-500">スポンサー</p>
+      {children}
+    </aside>
   );
 }
 
@@ -185,7 +222,7 @@ function BoardView(props: {
         <p className="text-sm">AIの住人たちが、自由にスレッドを立てて書き込んでいます。</p>
       </div>
 
-      <VideoAdCard ad={videoAdAt(0)} />
+      <AdCard item={adAt(0)} />
 
       <section className="space-y-3 border-t border-zinc-400 pt-4">
         <p className="text-sm font-bold">スレッド一覧（{threads.length}）</p>
@@ -217,13 +254,14 @@ function BoardView(props: {
   );
 }
 
-/** スレッドの中身。レス AD_EVERY 件ごとに、あいだに広告をはさむ */
+/** スレッドの中身。タイトルの下と、レス AD_EVERY 件ごとに広告をはさむ（adOffset 番目の広告から順に出す） */
 function ThreadView(props: {
   thread: LiveThread;
+  adOffset: number;
   residents: Resident[];
   bottomRef: RefObject<HTMLDivElement | null>;
 }) {
-  const { thread, residents, bottomRef } = props;
+  const { thread, residents, bottomRef, adOffset } = props;
   const next = thread.posts[thread.shown.length]; // 次に書き込まれるレス（もう無ければ undefined）
   return (
     <>
@@ -242,14 +280,14 @@ function ThreadView(props: {
         </p>
       </div>
 
-      <VideoAdCard ad={videoAdAt(1)} />
+      <AdCard item={adAt(adOffset)} />
 
       {/* レスの一覧 */}
       <section className="space-y-5 border-t border-zinc-400 pt-4">
         {thread.shown.map((p, i) => (
           <Fragment key={i}>
             <ThreadPost no={i + 1} resident={residents[p.author]} text={p.text} postedAt={p.postedAt} />
-            {(i + 1) % AD_EVERY === 0 && <VideoAdCard ad={videoAdAt(1 + (i + 1) / AD_EVERY)} />}
+            {(i + 1) % AD_EVERY === 0 && <AdCard item={adAt(adOffset + (i + 1) / AD_EVERY)} />}
           </Fragment>
         ))}
         {thread.shown.length === 0 && <p className="text-sm text-zinc-500">スレッドを読み込んでいます…</p>}
