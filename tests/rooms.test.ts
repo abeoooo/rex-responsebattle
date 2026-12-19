@@ -20,7 +20,7 @@ import { answersToAvatar } from "../lib/diagnosis.ts";
 import { makeAvatar } from "./helpers.ts";
 
 const makeParticipants = (count: number): Participant[] =>
-  Array.from({ length: count }, (_, i) => ({ id: `p${i}`, avatar: { ...makeAvatar(), name: `プレイヤー${i + 1}` }, joinedAt: i }));
+  Array.from({ length: count }, (_, i) => ({ id: `p${i}`, avatar: { ...makeAvatar(), name: `プレイヤー${i + 1}` }, joinedAt: i, user: null }));
 
 const makeRoom = (count: number, status: Room["status"] = "waiting"): Room => ({
   code: "ABCD",
