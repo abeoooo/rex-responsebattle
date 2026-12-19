@@ -64,6 +64,8 @@ const SPECIAL_ICONS: Record<string, string> = {
 export function iconUrlOf(handle: string | undefined) {
   if (!handle) return undefined;
   if (SPECIAL_ICONS[handle]) return SPECIAL_ICONS[handle];
+  // 過去のレスバの人たち（@past_番号）と、3・4人目の分身には、共通の初期アイコン（グレーのシルエット）を出す
+  if (handle.startsWith("@past_") || handle === "@player3" || handle === "@player4") return "/avatars/default.svg";
   return AVATAR_HANDLES.has(handle) ? `/avatars/${handle.slice(1)}.svg` : undefined;
 }
 
@@ -114,6 +116,7 @@ export default function UserIcon({
         alt=""
         width={size}
         height={size}
+        unoptimized // SVG は画像の最適化を通すと表示されないので、そのまま出す（小さい固定の画像だけなので問題ない）
         onClick={onClick}
         style={{ width: size, height: size }}
         className={`shrink-0 rounded-full bg-[#333639] object-cover ${clickable} ${className}`}
