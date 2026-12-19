@@ -217,11 +217,22 @@ export function canStart(room: Room): boolean {
   return room.status === "waiting" && room.participants.length >= MIN_PLAYERS_TO_START;
 }
 
+/** Discord のアイコンの URL か（それ以外の場所の画像は、画面に出さない） */
+export function isDiscordIconUrl(url: unknown): url is string {
+  return typeof url === "string" && url.startsWith("https://cdn.discordapp.com/");
+}
+
+/** 参加者の分身に、Discord のアイコン（あれば）を付けて返す。バトル画面でアイコンを出すため */
+function avatarWithIcon(participant: Participant): Avatar {
+  const iconUrl = participant.user?.iconUrl;
+  return isDiscordIconUrl(iconUrl) ? { ...participant.avatar, iconUrl } : participant.avatar;
+}
+
 /**
- * バトルに出る2体を選ぶ。
+ * バトルに出る2体を選ぶ。Discord でログインして参加した人は、分身に Discord のアイコンも付ける。
  * いまは「先に参加した2人」。3人以上でどう戦うかのルールが決まったら、ここを差し替える。
  */
 export function pickFighters(participants: Participant[]): [Avatar, Avatar] | null {
   if (participants.length < MIN_PLAYERS_TO_START) return null;
-  return [participants[0].avatar, participants[1].avatar];
+  return [avatarWithIcon(participants[0]), avatarWithIcon(participants[1])];
 }

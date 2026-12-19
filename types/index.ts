@@ -42,6 +42,9 @@ export type Avatar = {
   stats: Stats; // ステータス（診断結果から計算）
   tone: string; // 口調の説明（LLMに渡して話し方を決める。診断結果から作る）
   profile: Profile; // 診断結果（結果画面で表示する）
+  // Discord のアイコン画像の URL。Discord でログインして参加した人だけ入る（入っていなければ、今まで通りのアイコンを出す）。
+  // PC の待機画面で開始したときに、部屋の参加者の情報から付ける（lib/roomRules.ts の pickFighters）
+  iconUrl?: string;
 };
 
 /** プレイヤー番号。0 = プレイヤー1、1 = プレイヤー2 */
