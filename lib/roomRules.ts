@@ -30,7 +30,21 @@ export type Participant = {
   avatar: Avatar; // その人の分身
   joinedAt: number; // 参加した時刻（ミリ秒）
   user: RoomUser | null; // Discord の情報。ログインなしで参加した人は null
+  past: boolean; // 前に診断した人を、待機画面から呼んだものか（その場で診断した人は false）
 };
+
+/** 前に診断した人（待機画面の「前に診断した人を呼ぶ」の一覧に出す1人分） */
+export type PastPerson = {
+  id: string; // その人の、前の参加の番号（呼ぶときに、この番号を送る）
+  name: string; // Discord の表示名
+  iconUrl: string; // アイコン画像の URL
+  type: string; // 4文字のタイプ（例："ENTP"）
+  archetype: string; // キャラの型（例：「理屈屋」）
+  joinedAt: number; // 診断した時刻（ミリ秒）
+};
+
+/** 一覧に出す、前に診断した人の数の上限（一覧は待機画面で検索できるので、多めに持っておく） */
+export const MAX_PAST_PEOPLE = 200;
 
 /** 部屋 */
 export type Room = {
@@ -137,6 +151,65 @@ export function parseAvatar(input: unknown): Avatar | null {
   if (!cleanProfile) return null;
 
   return { name: trimmedName, type, tone, stats: cleanStats, profile: cleanProfile };
+}
+
+/** 前の参加の記録1件（データベースから読み出したままの形） */
+export type PastRecord = {
+  id: string;
+  discordId: string; // Discord のユーザーID（同じ人を1人にまとめるのに使う）
+  avatar: Avatar;
+  user: RoomUser;
+  joinedAt: number;
+};
+
+/**
+ * 前の参加の記録から、「前に診断した人」の一覧を作る。
+ *   - 同じ人が何回も診断していたら、いちばん新しい結果だけを残す
+ *   - もうこの部屋にいる人（inRoomDiscordIds）は出さない
+ *   - 新しい順に、MAX_PAST_PEOPLE 人まで
+ */
+export function listPastPeople(records: PastRecord[], inRoomDiscordIds: string[]): PastPerson[] {
+  const skip = new Set(inRoomDiscordIds);
+  const people: PastPerson[] = [];
+  for (const record of [...records].sort((a, b) => b.joinedAt - a.joinedAt)) {
+    if (skip.has(record.discordId)) continue;
+    skip.add(record.discordId); // 同じ人の古い結果は、このあと出てきても飛ばす
+    people.push({
+      id: record.id,
+      name: record.user.name,
+      iconUrl: record.user.iconUrl,
+      type: record.avatar.profile.type,
+      archetype: record.avatar.profile.archetype,
+      joinedAt: record.joinedAt,
+    });
+    if (people.length >= MAX_PAST_PEOPLE) break;
+  }
+  return people;
+}
+
+/**
+ * 検索のために、文字をそろえる。
+ * 大文字と小文字、全角と半角（例：「ＡＢＣ」と「abc」）、カタカナとひらがな（例：「ケトロン」と「けとろん」）を同じものとして扱う。
+ */
+function normalizeForSearch(text: string): string {
+  return text
+    .normalize("NFKC") // 全角の英数字や半角カタカナを、ふつうの形にそろえる
+    .toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60)); // カタカナ → ひらがな
+}
+
+/**
+ * 前に診断した人の一覧を、言葉でしぼり込む。名前・タイプ（例：ENTP）・キャラの型（例：理屈屋）のどれかに含まれていれば残す。
+ * 空白で区切って2つ以上の言葉を入れたら、全部に当てはまる人だけを残す（例：「たろう entp」）。
+ * 何も入れていなければ、全員をそのまま返す。
+ */
+export function searchPastPeople(people: PastPerson[], query: string): PastPerson[] {
+  const words = normalizeForSearch(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return people;
+  return people.filter((person) => {
+    const target = normalizeForSearch(`${person.name} ${person.type} ${person.archetype}`);
+    return words.every((word) => target.includes(word));
+  });
 }
 
 /** バトルを始められる状態か（待機中で、必要な人数がそろっている） */

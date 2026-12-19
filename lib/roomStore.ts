@@ -5,6 +5,7 @@
 // 表（テーブル）は3つ：
 //   rooms        … 部屋。部屋コードと状態（waiting / started）
 //   participants … 参加者。どの部屋に、どの分身で参加したか（Discord でログインした人は、その ID・名前・アイコンも）
+//                  待機画面から呼んだ「前に診断した人」も、ここに入る（past = 1。前の結果の写し）
 //   entries      … 入口を通って、診断を始めた人（待機画面に「診断中」と出すため）
 //   profiles     … Discord でログインした人の、性格を推測する材料（読み書きは lib/profileStore.ts）
 // ※ 前に使っていた settings の表と、rooms の invite_url の列がデータベースに残っているが、いまは使っていない
@@ -15,7 +16,10 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS_TO_START,
   generateRoomCode,
+  listPastPeople,
   type Participant,
+  type PastPerson,
+  type PastRecord,
   type Room,
   type RoomStatus,
   type RoomUser,
@@ -85,6 +89,8 @@ export async function getDb(): Promise<D1> {
     const has = (name: string) => columns.some((column) => column.name === name);
     if (!has("discord_id")) await db.prepare(`ALTER TABLE participants ADD COLUMN discord_id TEXT`).run();
     if (!has("user")) await db.prepare(`ALTER TABLE participants ADD COLUMN user TEXT`).run();
+    //   past       … 1 なら、待機画面から呼んだ「前に診断した人」（前の結果の写し）。その場で診断した人は 0
+    if (!has("past")) await db.prepare(`ALTER TABLE participants ADD COLUMN past INTEGER NOT NULL DEFAULT 0`).run();
 
     schemaReady = true;
   }
@@ -118,24 +124,26 @@ export async function getRoom(code: string): Promise<Room | null> {
   if (!room) return null;
 
   const { results } = await db
-    .prepare(`SELECT id, avatar, joined_at, user FROM participants WHERE room_code = ? ORDER BY joined_at, rowid`)
+    .prepare(`SELECT id, avatar, joined_at, user, past FROM participants WHERE room_code = ? ORDER BY joined_at, rowid`)
     .bind(code)
-    .all<{ id: string; avatar: string; joined_at: number; user: string | null }>();
+    .all<{ id: string; avatar: string; joined_at: number; user: string | null; past: number }>();
 
   const participants: Participant[] = results.map((row) => ({
     id: row.id,
     avatar: JSON.parse(row.avatar) as Avatar,
     joinedAt: row.joined_at,
     user: row.user ? (JSON.parse(row.user) as RoomUser) : null,
+    past: row.past === 1,
   }));
 
   // 診断している途中の人：入口を通ったが、まだ結果を送っていない人。
-  // 途中でやめた人がずっと残らないように、入口を通ってから時間がたった人は出さない
+  // 途中でやめた人がずっと残らないように、入口を通ってから時間がたった人は出さない。
+  // 「前に診断した人」として呼ばれている人が、いま診断をやり直しているときは、診断中として出す（past = 0 だけを見る）
   const { results: entries } = await db
     .prepare(
       `SELECT user FROM entries
        WHERE room_code = ? AND entered_at > ?
-         AND discord_id NOT IN (SELECT discord_id FROM participants WHERE room_code = ? AND discord_id IS NOT NULL)
+         AND discord_id NOT IN (SELECT discord_id FROM participants WHERE room_code = ? AND discord_id IS NOT NULL AND past = 0)
        ORDER BY entered_at`,
     )
     .bind(code, Date.now() - DIAGNOSING_MAX_AGE_MS, code)
@@ -193,6 +201,18 @@ export async function joinRoom(
   const discordId = user?.id ?? null;
   const userJson = user ? JSON.stringify({ name: user.name, iconUrl: user.iconUrl } satisfies RoomUser) : null;
 
+  // この人が「前に診断した人」として呼ばれていたら、その写しを外す（いま診断した、新しい結果に入れ替える）
+  if (discordId) {
+    await db
+      .prepare(
+        `DELETE FROM participants
+         WHERE room_code = ? AND discord_id = ? AND past = 1
+           AND EXISTS (SELECT 1 FROM rooms WHERE code = ? AND status = 'waiting')`,
+      )
+      .bind(code, discordId, code)
+      .run();
+  }
+
   // 「部屋が待機中」で「まだ満員でない」（Discord の人は「まだ参加していない」も）ときだけ追加する。
   // 1つの命令にまとめているので、同時に何人来ても上限を超えない
   const result = await db
@@ -219,6 +239,101 @@ export async function joinRoom(
   if (!room) return { ok: false, reason: "not_found" };
   if (room.status !== "waiting") return { ok: false, reason: "started" };
   return { ok: false, reason: "full" };
+}
+
+// ===== 前に診断した人を呼ぶ =====
+
+/** この部屋に呼べる「前に診断した人」の一覧（新しい順）。Discord でログインして診断した人だけが対象 */
+export async function getPastPeople(code: string): Promise<PastPerson[]> {
+  const db = await getDb();
+  // その場で診断した結果（past = 0）だけを見る。呼んだときの写し（past = 1）は、元の結果と同じなので見ない
+  const { results } = await db
+    .prepare(
+      `SELECT id, discord_id, avatar, user, joined_at FROM participants
+       WHERE discord_id IS NOT NULL AND user IS NOT NULL AND past = 0 AND room_code != ?
+       ORDER BY joined_at DESC LIMIT 1000`,
+    )
+    .bind(code)
+    .all<{ id: string; discord_id: string; avatar: string; user: string; joined_at: number }>();
+  const records: PastRecord[] = results.map((row) => ({
+    id: row.id,
+    discordId: row.discord_id,
+    avatar: JSON.parse(row.avatar) as Avatar,
+    user: JSON.parse(row.user) as RoomUser,
+    joinedAt: row.joined_at,
+  }));
+
+  const { results: inRoom } = await db
+    .prepare(`SELECT discord_id FROM participants WHERE room_code = ? AND discord_id IS NOT NULL`)
+    .bind(code)
+    .all<{ discord_id: string }>();
+  return listPastPeople(
+    records,
+    inRoom.map((row) => row.discord_id),
+  );
+}
+
+/** 呼べなかった理由。no_person = その人の記録がない、already = もうこの部屋にいる */
+export type CallFailure = JoinFailure | "no_person" | "already";
+
+/**
+ * 前に診断した人を、この部屋に呼ぶ（前の結果を写して、参加者として追加する）。
+ * sourceId は、一覧（getPastPeople）でもらった、その人の前の参加の番号。
+ */
+export async function callPastPerson(
+  code: string,
+  sourceId: string,
+): Promise<{ ok: true; participantId: string } | { ok: false; reason: CallFailure }> {
+  const db = await getDb();
+  const participantId = crypto.randomUUID();
+
+  // 「部屋が待機中」「まだ満員でない」「その人がまだこの部屋にいない」ときだけ追加する（joinRoom と同じ考え方）
+  const result = await db
+    .prepare(
+      `INSERT INTO participants (id, room_code, avatar, joined_at, discord_id, user, past)
+       SELECT ?, ?, src.avatar, ?, src.discord_id, src.user, 1
+       FROM participants AS src
+       WHERE src.id = ? AND src.discord_id IS NOT NULL AND src.user IS NOT NULL AND src.past = 0
+         AND EXISTS (SELECT 1 FROM rooms WHERE code = ? AND status = 'waiting')
+         AND (SELECT COUNT(*) FROM participants WHERE room_code = ?) < ?
+         AND NOT EXISTS (SELECT 1 FROM participants WHERE room_code = ? AND discord_id = src.discord_id)`,
+    )
+    .bind(participantId, code, Date.now(), sourceId, code, code, MAX_PLAYERS, code)
+    .run();
+  if (result.meta.changes === 1) return { ok: true, participantId };
+
+  // 追加できなかったので、理由を調べる
+  const room = await getRoom(code);
+  if (!room) return { ok: false, reason: "not_found" };
+  if (room.status !== "waiting") return { ok: false, reason: "started" };
+  const source = await db
+    .prepare(`SELECT discord_id FROM participants WHERE id = ? AND discord_id IS NOT NULL AND user IS NOT NULL AND past = 0`)
+    .bind(sourceId)
+    .first<{ discord_id: string }>();
+  if (!source) return { ok: false, reason: "no_person" };
+  const already = await db
+    .prepare(`SELECT 1 AS found FROM participants WHERE room_code = ? AND discord_id = ?`)
+    .bind(code, source.discord_id)
+    .first<{ found: number }>();
+  if (already) return { ok: false, reason: "already" };
+  return { ok: false, reason: "full" };
+}
+
+/**
+ * 呼んだ「前に診断した人」を、部屋から外す。その場で診断した人は外せない（past = 1 の人だけ）。
+ * 外せたら true。部屋が始まっている・その人がいないときは false。
+ */
+export async function removePastPerson(code: string, participantId: string): Promise<boolean> {
+  const db = await getDb();
+  const result = await db
+    .prepare(
+      `DELETE FROM participants
+       WHERE id = ? AND room_code = ? AND past = 1
+         AND EXISTS (SELECT 1 FROM rooms WHERE code = ? AND status = 'waiting')`,
+    )
+    .bind(participantId, code, code)
+    .run();
+  return result.meta.changes === 1;
 }
 
 /** 始められなかった理由。not_found = 部屋がない、not_enough = 人数が足りない */
