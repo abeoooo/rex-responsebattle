@@ -64,6 +64,16 @@ npm run dev
 / トップ → /diagnosis 診断（P1 → P2） → /result 分身紹介 → /battle バトル → /winner 勝敗
 ```
 
+スマホ数台＋PC1台で遊ぶときの入口（「部屋」の仕組み。いまは部屋づくりと待機画面まで）：
+
+```
+PC    ：/host 待機画面（QR と参加者の一覧） → 「バトル開始」 → /battle
+スマホ：QR を読む → /join?room=部屋コード → / トップ → 診断 → 分身を部屋に送る
+```
+
+- 1つの部屋に入れるのは 4 人まで。バトルは、いまは先に参加した 2 人で行う（対戦ルールが決まるまでの仮の動き）
+- スマホから分身を部屋に送るには、`lib/roomClient.ts` の `submitAvatarToRoom(avatar)` を呼ぶ（使い方はファイルの先頭に書いてある）
+
 ## 3. ファイル構成と担当
 
 | ファイル | 中身 | 担当 |
@@ -79,6 +89,11 @@ npm run dev
 | `lib/battle.ts` | ダメージ計算・勝敗判定（バランス調整） | 経験者1 |
 | `lib/prompt.ts` | LLMへの指示文・お題 | **経験者2** |
 | `lib/mock.ts` | APIキーなしで使うダミーデータ | 経験者2 |
+| `app/host/page.tsx` | PC の待機画面（QR・参加者の一覧・バトル開始） | 経験者 |
+| `app/join/page.tsx` | スマホの入口（QR を読むと開く） | 経験者 |
+| `app/api/rooms/` | 部屋の API（作る・見る・参加する・始める） | 経験者 |
+| `lib/roomStore.ts` / `lib/roomRules.ts` | 部屋の保存（データベース）と、部屋のルール（人数など） | 経験者 |
+| `lib/roomClient.ts` | 画面から部屋を使うための関数 | 経験者 |
 | `types/index.ts` | 型定義（Avatar / Turn / Battle） | 経験者（変えるときは全員に共有） |
 | `context/GameContext.tsx` | 画面をまたいでデータを保持する仕組み | 経験者 |
 
