@@ -9,6 +9,7 @@
 - `npm run dev` 開発サーバー（http://localhost:3000）
 - `npm run build` 本番ビルド。作業の最後に必ず通ることを確認する
 - `npm run lint` コードチェック
+- `npm test` テスト（`tests/` の中。ロジックを変えたら実行する）
 
 ## 構成
 - `app/*/page.tsx` 各画面（/ → /diagnosis → /result → /battle → /winner）
