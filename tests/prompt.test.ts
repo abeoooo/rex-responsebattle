@@ -3,6 +3,7 @@
 // 指示文に入っていない分身は、レスバに出てこなくなるので、全員が入っていることを確かめる。
 // 思想を強くするための「信念」「折れ方」と、主張を曲げないルールが入っていることも確かめる。
 // 感情的な、どろどろした言い合いにするルールと、それでも禁止していることが入っていることも確かめる。
+// 全員の目的が「相手を論破すること」になっていることも確かめる。
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -91,6 +92,17 @@ test("指示文：だんだん感情的になる泥沼のルールがあり、�
     assert.match(prompt, /前の発言を引っ張り出す/);
     assert.match(prompt, /差別・容姿や生まれへの悪口・下品な表現・脅し・実在の人物への攻撃は禁止/);
     assert.doesNotMatch(prompt, /悪口は軽いノリにとどめ/);
+  }
+});
+
+test("指示文：全員の目的が「相手を論破すること」になっていて、勝ち誇るのは本当に詰めたときだけ（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
+    assert.match(prompt, /各分身の目的は、相手を論破すること/);
+    assert.match(prompt, /どの返しも、相手を詰めるために言う/);
+    assert.match(prompt, /矛盾を突く/);
+    assert.match(prompt, /相手が実際に言った発言からだけ取る/);
+    assert.match(prompt, /本当に詰めたときだけ/);
+    assert.match(prompt, /負けを認めずに論破し返そうとする/);
   }
 });
 
