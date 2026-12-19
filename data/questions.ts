@@ -1,118 +1,42 @@
 // このファイルは何をするか：
-// 診断の質問データと、「回答 → 分身（Avatar）」に変換する関数を置く。
-// 質問を増やしたい・変えたいときは questions 配列だけ直せばOK。
+// 診断の質問（14問）と4択の選択肢を置く。採点のルールは lib/diagnosis.ts にある。
+// 質問文を直したいときはここの text だけ直せばOK。
+// 「4つの軸 × 3問 ＋ 攻撃性1問 ＋ 打たれ強さ1問」の数は変えないこと（1つの軸を3問にすることで、どっちつかずが出ない）。
+//
+// ※ テストから Node で直接読み込むので、このファイルでは「型の import（import type）」以外の import をしないこと。
 
-import type { Avatar, Stats } from "@/types";
+import type { AnswerValue, Question } from "@/lib/diagnosis";
 
-/** 選択肢。選ぶと effect の分だけステータスが増減する */
-export type Choice = {
-  label: string;
-  effect: Partial<Stats>;
-};
-
-export type Question = {
-  text: string;
-  choices: Choice[];
-};
-
-// ===== 仮の質問（5問）=====
-export const questions: Question[] = [
-  {
-    text: "友達と意見が割れた。どうする？",
-    choices: [
-      { label: "データを出して説得する", effect: { logic: 2 } },
-      { label: "「え、本気で言ってる？」と返す", effect: { provoke: 2 } },
-      { label: "ボケて場を和ませる", effect: { humor: 2 } },
-      { label: "気にせず自分の道を行く", effect: { mental: 2 } },
-    ],
-  },
-  {
-    text: "SNSで炎上しかけた。まず何をする？",
-    choices: [
-      { label: "事実関係を整理して説明する", effect: { logic: 1, mental: 1 } },
-      { label: "燃料を追加投下する", effect: { provoke: 2, mental: 1, logic: -1 } },
-      { label: "ネタにして笑いに変える", effect: { humor: 2 } },
-      { label: "スマホを置いて寝る", effect: { mental: 2 } },
-    ],
-  },
-  {
-    text: "好きな言葉に近いのは？",
-    choices: [
-      { label: "根拠は？", effect: { logic: 2 } },
-      { label: "それってあなたの感想ですよね", effect: { provoke: 2 } },
-      { label: "面白ければ正義", effect: { humor: 2 } },
-      { label: "なんとかなる", effect: { mental: 2 } },
-    ],
-  },
-  {
-    text: "議論で負けそう。そのとき？",
-    choices: [
-      { label: "相手の矛盾を探す", effect: { logic: 1, provoke: 1 } },
-      { label: "声を大きくする", effect: { provoke: 2, logic: -1 } },
-      { label: "話題をすり替えて笑わせる", effect: { humor: 1, provoke: 1 } },
-      { label: "負けを認めて次に備える", effect: { mental: 2, logic: 1 } },
-    ],
-  },
-  {
-    text: "休日の過ごし方は？",
-    choices: [
-      { label: "本や論文を読む", effect: { logic: 2 } },
-      { label: "レスバを観戦する", effect: { provoke: 1, humor: 1 } },
-      { label: "お笑いライブに行く", effect: { humor: 2 } },
-      { label: "サウナでととのう", effect: { mental: 2 } },
-    ],
-  },
+/** 4択の選択肢（どの質問でも共通）。点数を全部奇数にしているのは lib/diagnosis.ts の AnswerValue を参照 */
+export const ANSWER_CHOICES: { label: string; value: AnswerValue }[] = [
+  { label: "とてもそう思う", value: 3 },
+  { label: "ややそう思う", value: 1 },
+  { label: "あまり思わない", value: -1 },
+  { label: "全然思わない", value: -3 },
 ];
 
-// ===== 回答 → 分身 の変換 =====
-
-const BASE_STAT = 5; // 何も選ばなかったときの値
-const MIN_STAT = 1;
-const MAX_STAT = 10;
-
-/** ステータスごとのタイプ名と口調 */
-const TYPE_TABLE: Record<keyof Stats, { type: string; tone: string }> = {
-  logic: { type: "論破王タイプ", tone: "冷静で理詰め。「つまり」「根拠は？」が口ぐせ。丁寧語。" },
-  provoke: { type: "煽りの達人タイプ", tone: "挑発的でタメ口。相手の弱点をネチネチ突く。" },
-  mental: { type: "鋼メンタルタイプ", tone: "何を言われても動じない。おおらかで余裕たっぷり。" },
-  humor: { type: "お笑い芸人タイプ", tone: "ボケとツッコミを混ぜる関西弁風。笑いで流れを奪う。" },
-};
-
-const clamp = (n: number) => Math.min(MAX_STAT, Math.max(MIN_STAT, n));
-
 /**
- * 回答（各質問で選んだ選択肢の番号の配列）から分身を作る。
- * 例：answers = [0, 2, 1, 3, 0]
+ * 質問（上から Q1〜Q14）。
+ * direction: 1 =「そう思う」で前の文字（E/S/T/J）に寄る、-1 = 後ろの文字（I/N/F/P）に寄る
  */
-export function answersToAvatar(name: string, answers: number[]): Avatar {
-  const stats: Stats = { logic: BASE_STAT, provoke: BASE_STAT, mental: BASE_STAT, humor: BASE_STAT };
-
-  answers.forEach((choiceIndex, questionIndex) => {
-    const effect = questions[questionIndex]?.choices[choiceIndex]?.effect ?? {};
-    for (const key of Object.keys(effect) as (keyof Stats)[]) {
-      stats[key] += effect[key] ?? 0;
-    }
-  });
-
-  for (const key of Object.keys(stats) as (keyof Stats)[]) {
-    stats[key] = clamp(stats[key]);
-  }
-
-  // いちばん高いステータスでタイプを決める（同点なら logic → provoke → mental → humor の順）
-  const topKey = (Object.keys(stats) as (keyof Stats)[]).reduce((a, b) => (stats[b] > stats[a] ? b : a));
-
-  return {
-    name: name.trim() || "名無し",
-    type: TYPE_TABLE[topKey].type,
-    stats,
-    tone: TYPE_TABLE[topKey].tone,
-  };
-}
-
-/** 画面表示用のステータス名 */
-export const STAT_LABELS: Record<keyof Stats, string> = {
-  logic: "論理力",
-  provoke: "煽り力",
-  mental: "メンタル",
-  humor: "ユーモア",
-};
+export const questions: Question[] = [
+  // E（外向）↔ I（内向）
+  { text: "大勢の人と過ごすと、元気がわいてくる。", target: "EI", direction: 1 },
+  { text: "考えは、口に出す前に頭の中でじっくりまとめたい。", target: "EI", direction: -1 },
+  { text: "初対面の人にも、自分から気軽に話しかけられる。", target: "EI", direction: 1 },
+  // S（現実）↔ N（直感）
+  { text: "新しいことは、具体的な手順や実例から学ぶほうが分かりやすい。", target: "SN", direction: 1 },
+  { text: "現実の話より、アイデアや将来の可能性について話すほうが楽しい。", target: "SN", direction: -1 },
+  { text: "ひらめきや直感を信じて動くことが多い。", target: "SN", direction: -1 },
+  // T（論理）↔ F（感情）
+  { text: "何かを決めるときは、気持ちよりも筋が通っているかを優先する。", target: "TF", direction: 1 },
+  { text: "相談を受けたら、解決策より先に相手の気持ちに寄り添いたい。", target: "TF", direction: -1 },
+  { text: "相手が少し傷ついても、間違いははっきり指摘すべきだと思う。", target: "TF", direction: 1 },
+  // J（計画）↔ P（臨機応変）
+  { text: "予定は前もってきっちり決めておかないと落ち着かない。", target: "JP", direction: 1 },
+  { text: "計画どおりに進めるより、その場の流れで動くほうが好きだ。", target: "JP", direction: -1 },
+  { text: "締め切りギリギリになってから本気を出すことが多い。", target: "JP", direction: -1 },
+  // 攻撃性・打たれ強さ
+  { text: "議論で相手を言い負かすと、正直スカッとする。", target: "aggression", direction: 1 },
+  { text: "人から反論されても、あまり気にならない。", target: "resilience", direction: 1 },
+];
