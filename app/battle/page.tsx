@@ -57,6 +57,8 @@ import { FIRST_TURN_DELAY_MS, TURN_INTERVAL_MS, turnDueAt } from "@/lib/sharedBa
 import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } from "@/lib/players";
 import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
+import PostActions from "@/components/PostActions";
+import { PostMenuContext, PostMenuSheet, PostMenuButton, fillerCounts, quotesOfPost, repliesOfPost, simpleCounts, type PostMeta } from "@/components/PostMenu";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const WATCH_POLL_MS = 1000; // スマホが、PC がスレッドを開いたかを見に行く間隔
@@ -66,7 +68,7 @@ const HANDLES = PLAYER_HANDLES; // 分身の @ID（プレイヤー1〜4。lib/pl
 const SPECTATORS_PER_POST = 3; // 投稿の詳細に出す観客のコメントの数
 const GROW_MS = 12000; // 投稿してから、いいね等が伸びきるまでの時間
 const TICK_MS = 400; // いいね等の数字を更新する間隔
-const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間"]; // タイムラインの関係ない投稿の時間
+const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間", "5時間", "6時間", "8時間", "半日前", "昨日", "昨日", "2日前", "3日前"]; // タイムラインの関係ない投稿の時間
 
 // プロフィールを開く人：番号 = レスバに出た人（0〜3）、それ以外は @ID（"@judge" = 審判、ほかは関係ない投稿の人など）
 type Who = PlayerIndex | string;
@@ -109,6 +111,8 @@ type View =
   | { name: "home" }
   | { name: "thread" }
   | { name: "post"; index: number }
+  | { name: "detail"; post: PostMeta; from?: View } // 観客・一般の人の投稿の詳細（返信が見られる）。from = 開く前の画面（戻る先）
+  | { name: "quotes"; post: PostMeta } // その投稿を引用したポスト
   | { name: "explore" }
   | { name: "notifications" }
   | { name: "messages" }
@@ -139,6 +143,8 @@ const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
   home: "home",
   thread: "home",
   post: "home",
+  detail: "home",
+  quotes: "home",
   explore: "explore",
   notifications: "notifications",
   messages: "messages",
@@ -225,6 +231,11 @@ export default function BattlePage() {
   const [repostedIds, setRepostedIds] = useState<string[]>([]); // 自分がリポストした投稿のID（新しい順）
   const [followingIds, setFollowingIds] = useState<string[]>([]); // 自分がフォローした人の @ID
   const requested = useRef(false);
+  // 三点リーダーのメニュー（開いている投稿・ブックマーク・通報。この画面の中だけで覚える）
+  const [menuMeta, setMenuMeta] = useState<PostMeta | null>(null);
+  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
+  const [reportedIds, setReportedIds] = useState<string[]>([]);
+  const openMenu = setMenuMeta; // 投稿のメニューを開く（setState は毎回同じ関数なので、そのまま渡す）
   const bottomRef = useRef<HTMLDivElement>(null); // スレッドのいちばん下（自動スクロール用）
 
   // バトルを API から取得
@@ -468,7 +479,24 @@ export default function BattlePage() {
 
   // 関係ない投稿・広告（アイコンを押すとその人のプロフィール）
   const fillerPost = (f: number) => (
-    <FillerPost key={`filler-${f}`} post={FILLER_POSTS[f]} time={FILLER_TIMES[f]} postId={`filler-${f}`} onProfile={() => openProfile(FILLER_POSTS[f].handle)} />
+    <FillerPost
+      key={`filler-${f}`}
+      post={FILLER_POSTS[f]}
+      time={FILLER_TIMES[f]}
+      postId={`filler-${f}`}
+      onProfile={() => openProfile(FILLER_POSTS[f].handle)}
+      onOpen={() =>
+        openDetail({
+          postId: `filler-${f}`,
+          name: FILLER_POSTS[f].name,
+          handle: FILLER_POSTS[f].handle,
+          icon: FILLER_POSTS[f].icon,
+          text: FILLER_POSTS[f].text,
+          time: FILLER_TIMES[f],
+          counts: fillerCounts(FILLER_POSTS[f].likes, `filler-${f}`),
+        })
+      }
+    />
   );
   // ハックツ中の人チャンネルの投稿（動画のカードつき）
   const hackzPost = (k: number) =>
@@ -498,15 +526,17 @@ export default function BattlePage() {
   const spectatorOf = (index: number, k: number) => SPECTATOR_REPLIES[(index * SPECTATORS_PER_POST + k) % SPECTATOR_REPLIES.length];
   const spectatorPost = (index: number, k: number) => {
     const s = spectatorOf(index, k);
+    const likes = Math.round((30 + (((index + 1) * (k + 3) * 17) % 400)) * growth(index));
     return (
       <SimplePost
         key={`spec-${index}-${k}`}
         {...s}
         time={ago(index)}
         replyTo={who(turns[index]).handle}
-        likes={Math.round((30 + (((index + 1) * (k + 3) * 17) % 400)) * growth(index))}
+        likes={likes}
         postId={`spec-${index}-${k}`}
         onProfile={() => openProfile(s.handle)}
+        onOpen={() => openDetail({ postId: `spec-${index}-${k}`, name: s.name, handle: s.handle, icon: s.icon, text: s.text, time: ago(index), counts: simpleCounts(likes, `spec-${index}-${k}`) })}
       />
     );
   };
@@ -532,6 +562,17 @@ export default function BattlePage() {
         postId={id}
         onProfile={() => openProfile(p >= 0 ? (p as PlayerIndex) : handle)}
         iconColor={p >= 0 ? `${PLAYER_BG[colorOf(p as PlayerIndex)]} text-[17px] font-bold text-white` : undefined}
+        onOpen={() =>
+          openDetail({
+            postId: id,
+            name: u.name,
+            handle,
+            icon: u.icon,
+            text,
+            time: pastTimeOf(handle, k, startedAt ?? new Date(2026, 11, 19).getTime()),
+            counts: fillerCounts(20 + ((hashOf(id) * 3) % 3000), id),
+          })
+        }
       />
     );
   };
@@ -554,6 +595,7 @@ export default function BattlePage() {
         time={k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`}
         postId={id}
         onProfile={() => openProfile(u.handle)}
+        onOpen={() => openDetail({ postId: id, name: u.name, handle: u.handle, icon: u.icon, text, time: k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`, counts: fillerCounts(searchLikes(q, k), id), topic: word })}
       />
     );
   };
@@ -634,6 +676,14 @@ export default function BattlePage() {
         {adPost(5)}
         {fillerPost(14)}
         {fillerPost(15)}
+        {fillerPost(16)}
+        {fillerPost(17)}
+        {fillerPost(18)}
+        {fillerPost(19)}
+        {fillerPost(20)}
+        {fillerPost(21)}
+        {fillerPost(22)}
+        {fillerPost(23)}
         {adPost(6)}
         {adPost(7)}
         {adPost(8)}
@@ -710,6 +760,78 @@ export default function BattlePage() {
       </>
     );
   };
+
+  // 観客・一般の人の投稿の詳細（投稿と、その返信。返信も押せて、さらに詳細が開く）
+  const openDetail = (post: PostMeta) => go({ name: "detail", post, from: view });
+  const detailPage = (p: PostMeta) => (
+    <>
+      <article className="border-b border-[#2f3336] px-4 pt-3 pb-3">
+        <div className="flex items-center gap-3">
+          <UserIcon handle={p.handle} icon={p.icon} textClass="text-[17px]" onClick={() => openProfile(p.handle)} />
+          <div className="min-w-0 flex-1 leading-5">
+            <p className="truncate text-[15px] font-bold text-[#e7e9ea]">{p.name}</p>
+            <p className="truncate text-[15px] text-[#71767b]">{p.handle}</p>
+          </div>
+          <PostMenuButton meta={p} />
+        </div>
+        <p className="mt-3 whitespace-pre-wrap text-[17px] leading-6 text-[#e7e9ea]">{p.text}</p>
+        <p className="mt-4 text-[15px] text-[#71767b]">{p.time}</p>
+        <div className="mt-3 border-t border-[#2f3336] pb-1">
+          <PostActions {...p.counts} postId={p.postId} />
+        </div>
+      </article>
+      {/* 返信（この投稿の内容に合わせたもの。押すとその返信の詳細へ） */}
+      {repliesOfPost(p).map((r, k) => {
+        const id = `${p.postId}-r${k}`;
+        const likes = 25 + k * 40;
+        const meta: PostMeta = { postId: id, name: r.name, handle: r.handle, icon: r.icon, text: r.text, time: "いま", counts: simpleCounts(likes, id), topic: p.topic };
+        return (
+          <SimplePost
+            key={id}
+            name={r.name}
+            handle={r.handle}
+            icon={r.icon}
+            text={r.text}
+            time="いま"
+            replyTo={p.handle}
+            likes={likes}
+            postId={id}
+            onProfile={() => openProfile(r.handle)}
+            onOpen={() => openDetail(meta)}
+          />
+        );
+      })}
+    </>
+  );
+  // 投稿を引用したポスト（押すとその引用の詳細へ）
+  const quotesPage = (p: PostMeta) => (
+    <>
+      <p className="border-b border-[#2f3336] px-4 py-3 text-[15px] text-[#71767b]">{p.name}さんのポストを引用しています</p>
+      {quotesOfPost(p).map((q, k) => {
+        const id = `${p.postId}-q${k}`;
+        const likes = 15 + k * 9;
+        return (
+          <div key={id} className="border-b border-[#2f3336]">
+            <SimplePost
+              name={q.name}
+              handle={q.handle}
+              icon={q.icon}
+              text={q.text}
+              time="いま"
+              likes={likes}
+              postId={id}
+              onProfile={() => openProfile(q.handle)}
+              onOpen={() => openDetail({ postId: id, name: q.name, handle: q.handle, icon: q.icon, text: q.text, time: "いま", counts: simpleCounts(likes, id), topic: p.topic })}
+            />
+            <div className="mx-4 mb-3 rounded-xl border border-[#2f3336] px-3 py-2 text-[14px] leading-5">
+              <p className="font-bold text-[#e7e9ea]">{p.name} <span className="font-normal text-[#71767b]">{p.handle}</span></p>
+              <p className="whitespace-pre-wrap text-[#e7e9ea]">{p.text}</p>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
 
   const likesOf = (i: number) => Math.round(likeCount(turns[i], i) * growth(i)); // その発言のいま見えているいいね数
   // ===== 通知（自分 = プレイヤー1 への反応。新しい順） =====
@@ -891,6 +1013,7 @@ export default function BattlePage() {
 
   return (
     <InteractionsContext.Provider value={interactions}>
+    <PostMenuContext.Provider value={openMenu}>
       {/* スマホ：真ん中の列だけ（下にナビゲーション）。パソコン（md 以上）：左にナビ、真ん中にタイムライン、右（lg 以上）にトレンド */}
       <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
         <ThemeStyle />
@@ -942,7 +1065,19 @@ export default function BattlePage() {
                 {/* 戻る：投稿の詳細 → スレッド → ホーム、会話 → メッセージ */}
                 <button
                   onClick={() =>
-                    go(view.name === "post" ? { name: "thread" } : view.name === "dm" ? { name: "messages" } : view.name === "search" ? { name: "explore" } : { name: "home" })
+                    go(
+                      view.name === "post"
+                        ? { name: "thread" }
+                        : view.name === "quotes"
+                          ? { name: "detail", post: view.post }
+                          : view.name === "detail"
+                            ? (view.from ?? { name: "home" })
+                          : view.name === "dm"
+                            ? { name: "messages" }
+                            : view.name === "search"
+                              ? { name: "explore" }
+                              : { name: "home" },
+                    )
                   }
                   className="text-xl"
                   aria-label="戻る"
@@ -963,7 +1098,7 @@ export default function BattlePage() {
                     <p className="text-[13px] text-[#71767b]">{postCount(view.who).toLocaleString()}件のポスト</p>
                   </div>
                 ) : (
-                  <p className="text-[20px] font-bold">{view.name === "dm" ? "メッセージ" : "ポスト"}</p>
+                  <p className="text-[20px] font-bold">{view.name === "dm" ? "メッセージ" : view.name === "quotes" ? "引用" : "ポスト"}</p>
                 )}
               </div>
             )}
@@ -973,6 +1108,8 @@ export default function BattlePage() {
             {view.name === "home" && home}
             {view.name === "thread" && thread}
             {view.name === "post" && postDetail(view.index)}
+            {view.name === "detail" && detailPage(view.post)}
+            {view.name === "quotes" && quotesPage(view.post)}
             {view.name === "explore" && <ExplorePanel players={players} battlePosts={turns.length} onTrend={openSearch} onProfile={openProfile} />}
             {view.name === "search" && <SearchPanel key={view.query} {...searchView(view.query)} />}
             {view.name === "notifications" && <NotificationsPanel items={notifications} />}
@@ -1042,6 +1179,25 @@ export default function BattlePage() {
           onMoreUsers={() => go({ name: "explore" })}
         />
       </div>
+    {menuMeta && (
+      <PostMenuSheet
+        bookmarked={bookmarkedIds.includes(menuMeta.postId)}
+        reported={reportedIds.includes(menuMeta.postId)}
+        onBookmark={() => {
+          const id = menuMeta.postId;
+          setBookmarkedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [id, ...ids]));
+          setMenuMeta(null);
+        }}
+        onReport={() => setReportedIds((ids) => (ids.includes(menuMeta.postId) ? ids : [menuMeta.postId, ...ids]))}
+        onQuotes={() => {
+          const post = menuMeta;
+          setMenuMeta(null);
+          go({ name: "quotes", post });
+        }}
+        onClose={() => setMenuMeta(null)}
+      />
+    )}
+    </PostMenuContext.Provider>
     </InteractionsContext.Provider>
   );
 }
