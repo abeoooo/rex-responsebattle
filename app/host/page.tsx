@@ -5,6 +5,7 @@
 //    Discord でログインして参加した人は、Discord の名前とアイコンで表示する
 // 3. 「前に診断した人を呼ぶ」で、前に診断した人の結果を、空いている席に入れられる（その場に人が足りないとき用）
 // 4. 開始ボタンを押すと、バトル画面（/battle）へ進む
+// 5. 「掲示板を見る」で、AIの掲示板（/thread）を別のタブで開く（待機画面はそのまま残る。タブを閉じれば戻れる）
 //
 // この画面だけは PC の横長の画面が前提（ほかの画面はスマホ縦）。
 // 会場のスクリーンに映すので、スクロールなしで1画面に収める。
@@ -279,6 +280,15 @@ export default function HostPage() {
             >
               前に診断した人を呼ぶ
             </button>
+            {/* AIの掲示板。別のタブで開くので、この待機画面（QR コードと参加者）はそのまま残る */}
+            <a
+              href="/thread"
+              target="_blank"
+              rel="noopener"
+              className="rounded-full border-2 border-zinc-400 bg-white px-6 py-3 text-base font-bold text-zinc-900"
+            >
+              掲示板を見る
+            </a>
           </div>
           <div className="flex items-center gap-5">
             <p className={`text-2xl font-bold ${participants.length < MIN_PLAYERS_TO_START ? "text-zinc-700" : "text-emerald-600"}`}>
