@@ -140,6 +140,34 @@ test("対戦する2体：先に参加した2人が選ばれる。2人未満な�
   assert.deepEqual(fighters?.map((a) => a.name), ["プレイヤー1", "プレイヤー2"]);
 });
 
+test("対戦する2体：Discord で参加した人の分身には、Discord のアイコンが付く", () => {
+  const [first, second] = makeParticipants(2);
+  const icon = "https://cdn.discordapp.com/avatars/123/abc.png?size=128";
+  const fighters = pickFighters([{ ...first, user: { name: "たろう", iconUrl: icon } }, second]);
+  assert.equal(fighters?.[0].iconUrl, icon);
+  assert.ok(fighters && !("iconUrl" in fighters[1]), "ログインなしの人には、アイコンを付けない");
+});
+
+test("対戦する2体：アイコンを付けても、開始のときに付いた人物メモ（persona）は消えない", () => {
+  const [first, second] = makeParticipants(2);
+  const icon = "https://cdn.discordapp.com/avatars/123/abc.png?size=128";
+  const withPersona = { ...first, avatar: { ...first.avatar, persona: "興味：対戦ゲーム" }, user: { name: "たろう", iconUrl: icon } };
+  const fighters = pickFighters([withPersona, second]);
+  assert.equal(fighters?.[0].persona, "興味：対戦ゲーム");
+  assert.equal(fighters?.[0].iconUrl, icon);
+});
+
+test("対戦する2体：Discord 以外の場所の画像は、アイコンとして付けない", () => {
+  const [first, second] = makeParticipants(2);
+  const fighters = pickFighters([{ ...first, user: { name: "たろう", iconUrl: "https://example.com/a.png" } }, second]);
+  assert.ok(fighters && !("iconUrl" in fighters[0]));
+});
+
+test("分身のチェック：スマホから送られた分身のアイコンは捨てる（なりすまし防止）", () => {
+  const parsed = parseAvatar({ ...makeAvatar(), iconUrl: "https://cdn.discordapp.com/avatars/999/x.png" });
+  assert.ok(parsed && !("iconUrl" in parsed));
+});
+
 // ===== 前に診断した人 =====
 
 const makeRecord = (id: string, discordId: string, joinedAt: number): PastRecord => ({

@@ -42,6 +42,9 @@ export type Avatar = {
   stats: Stats; // ステータス（診断結果から計算）
   tone: string; // 口調の説明（LLMに渡して話し方を決める。診断結果から作る）
   profile: Profile; // 診断結果（結果画面で表示する）
+  // Discord のアイコン画像の URL。Discord でログインして参加した人だけ入る（入っていなければ、今まで通りのアイコンを出す）。
+  // PC の待機画面で開始したときに、部屋の参加者の情報から付ける（lib/roomRules.ts の pickFighters）
+  iconUrl?: string;
   // 人物メモ：その人らしさを AI がまとめた短い文章（lib/persona.ts）。レスバの AI への指示文にだけ使い、画面には出さない。
   // PC の待機画面で開始したときに、サーバーが付ける（Discord でログインした人で、メモがあるときだけ）
   persona?: string;
