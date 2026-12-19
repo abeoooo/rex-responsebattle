@@ -3,11 +3,13 @@
 // 1. 勝者の最後の発言を「決め台詞」として投稿のように大きく表示
 // 2. その投稿への返信として、審判の勝利宣言を表示
 // 3. 全員（2〜4人）の残りHP・与えたダメージ・発言数を、残りHPが多い順に並べる（3人以上なら順位も出す）
-// 「もう一回」でトップ画面へ戻る。
+// 「もう一回」：PC（レスバを作った側）は待機画面（/host）へ戻る。前の部屋はもう始まっているので、待機画面で新しい部屋ができる
+//   （同じメンバーで遊ぶときは、待機画面の「前に診断した人を呼ぶ」で呼び直せる）。
+//   スマホ（PC のレスバを見ている側）には待機画面が無いので、ボタンの代わりに、次の回への参加のしかたを出す。
 
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Button from "@/components/Button";
 import Screen from "@/components/Screen";
@@ -16,6 +18,7 @@ import ThemeStyle from "@/components/ThemeStyle";
 import { useGame } from "@/context/GameContext";
 import { MAX_HP, finalHp, ranking } from "@/lib/battle";
 import { PLAYER_HANDLES } from "@/lib/players";
+import { getWatchRoomCode } from "@/lib/roomClient";
 import type { PlayerIndex, Turn } from "@/types";
 
 // プレイヤー1 = 赤、2 = 青、3 = 緑、4 = 紫（バトル画面と同じ順番）
@@ -36,9 +39,18 @@ function totals(turns: Turn[], player: PlayerIndex) {
   };
 }
 
+/** useSyncExternalStore 用。sessionStorage の変化は見張らなくてよい（この画面を開いているあいだは変わらない） */
+const noSubscribe = () => () => {};
+
 export default function WinnerPage() {
   const router = useRouter();
-  const { battle, loaded, reset } = useGame();
+  const { battle, loaded } = useGame();
+  // この端末がスマホ（PC のレスバを見ている側）か。sessionStorage を読むので、ブラウザで開いてから確かめる（サーバーでは false）
+  const isWatcher = useSyncExternalStore(
+    noSubscribe,
+    () => getWatchRoomCode() !== null,
+    () => false,
+  );
 
   useEffect(() => {
     if (loaded && !battle) router.replace("/");
@@ -57,10 +69,8 @@ export default function WinnerPage() {
   const lastTurn = winnerIndex === null ? undefined : turns.filter((t) => t.speaker === winnerIndex).at(-1);
   const knockedOut = winnerIndex !== null && hp.every((h, p) => p === winnerIndex || h === 0); // ほかの全員のHPを0にしたか
 
-  const again = () => {
-    reset();
-    router.push("/");
-  };
+  // PC：待機画面へ。バトルの結果は、待機画面で次の回を始めるときに消える（ここで消すと、上の処理でトップへ飛んでしまう）
+  const again = () => router.push("/host");
 
   return (
     <div className="theme-auto min-h-dvh bg-black text-white">
@@ -144,9 +154,17 @@ export default function WinnerPage() {
           })}
         </div>
 
-        <Button variant="secondary" onClick={again}>
-          もう一回
-        </Button>
+        {isWatcher ? (
+          <p className="rounded-2xl border border-zinc-800 px-4 py-3 text-center text-sm leading-relaxed text-zinc-400">
+            もう一回遊ぶときは
+            <br />
+            会場の画面の新しい QR コードを読み取ってね
+          </p>
+        ) : (
+          <Button variant="secondary" onClick={again}>
+            もう一回
+          </Button>
+        )}
       </Screen>
     </div>
   );
