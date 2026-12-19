@@ -180,106 +180,132 @@ export const RELATED_REPLIES: Record<string, { by: string; text: string }[]> = {
   "@nekomaru_daily": [
     { by: "@inu_sanpo", text: "わかる。犬も作業の邪魔をするのが仕事だと思ってます" },
     { by: "@weekend_piano", text: "鍵盤に乗ってくる猫、うちにもいます。練習が中断されます" },
+    { by: "@weekend_piano", text: "キーボードに乗られると、作業は中断ですね" },
   ],
   "@asakatsu_oji": [
     { by: "@shinya_jisui", text: "100日はすごい。眠いのに続けてるのが一番えらい" },
     { by: "@densha_nemuri", text: "5時に起きられる人を尊敬します。私は5時に寝てしまうので" },
+    { by: "@tenki_hito", text: "朝が早いと、昼に眠くなるのが心配です" },
   ],
   "@ramen_meguri": [
     { by: "@shinya_jisui", text: "2回までは礼儀、3回目から罪ですね" },
     { by: "@jitensha_tsukin", text: "替え玉の分だけ自転車を漕ぐので、許されると思います" },
+    { by: "@kintore_bu", text: "替え玉の前に、まずは一杯の味を楽しんでほしいです" },
   ],
   "@daigakusei_bot": [
     { by: "@toshokan_hito", text: "レポートの資料は図書館で探せますよ。掃除より先に本を借りましょう" },
     { by: "@kanyou_shokubutsu", text: "それ、現実逃避って名前がついてると思います" },
+    { by: "@densha_nemuri", text: "締切が近いと、掃除が急に楽しくなりますよね" },
   ],
   "@tenki_hito": [
     { by: "@jitensha_tsukin", text: "午後から雨なら、自転車は朝のうちに乗っておきます" },
     { by: "@inu_sanpo", text: "散歩は午前中に済ませます。雨の日の散歩は犬がいやがるので" },
+    { by: "@game_shitai", text: "傘を忘れる日に限って雨になるので、折りたたみ傘を持ちます" },
   ],
   "@game_shitai": [
     { by: "@nekomaru_daily", text: "セーブ忘れは、猫が上に乗ったせいにしてください" },
     { by: "@densha_nemuri", text: "寝ると言いながら結局やるやつ。わかります" },
+    { by: "@panko_bakery", text: "ラスボス前は、セーブを二重にするのがおすすめです" },
   ],
   "@panko_bakery": [
     { by: "@ramen_meguri", text: "メロンパンのあとにラーメンは、今日は我慢します" },
     { by: "@shinya_jisui", text: "メロンパンは冷蔵庫の余りでは作れないので、買いに行きます" },
+    { by: "@asakatsu_oji", text: "焼きたてのメロンパンを、買いに行きたくなりました" },
   ],
   "@kintore_bu": [
     { by: "@asakatsu_oji", text: "朝の階段で息が切れてる人を見ると、朝活の仲間だと思います" },
     { by: "@densha_nemuri", text: "降りる駅を通り過ぎた日は、階段を使う機会が増えます" },
+    { by: "@nekomaru_daily", text: "階段の上り下りは、膝をいたわりながら続けてください" },
   ],
   "@nekojarashi_nou": [
     { by: "@nekomaru_daily", text: "うちの猫に見せたら、3年分の穂に全力でじゃれると思います" },
     { by: "@kanyou_shokubutsu", text: "3年育てたのはすごい。水やりを忘れなかったのが一番すごい" },
+    { by: "@inu_sanpo", text: "穂が出たら、うちの猫にも見せてあげたいです" },
   ],
   "@shinya_jisui": [
     { by: "@panko_bakery", text: "卵があれば、うちもパンの材料で勝てそうです" },
     { by: "@ramen_meguri", text: "卵のせは替え玉より強い、と言いたい" },
+    { by: "@nekojarashi_nou", text: "卵があれば、炒めご飯が一品できますね" },
   ],
   "@toshokan_hito": [
     { by: "@daigakusei_bot", text: "延長3回まで、レポートの締切より長いのでは" },
     { by: "@tenki_hito", text: "返却の日も天気を見て決めてます。雨の日は延長します" },
+    { by: "@kanyou_shokubutsu", text: "延長の回数を決めているのは、計画的でいいですね" },
   ],
   "@inu_sanpo": [
     { by: "@tenki_hito", text: "匂いの情報が多い場所なんだと思います。天気が悪い日は長く止まるかも" },
     { by: "@nekomaru_daily", text: "猫も同じ場所で止まります。その場所には何かあるはず" },
+    { by: "@toshokan_hito", text: "立ち止まる理由を探すのも、散歩の楽しみですね" },
   ],
   "@densha_nemuri": [
     { by: "@jitensha_tsukin", text: "3回通り過ぎたなら、次の駅から自転車で戻った方が早いです" },
     { by: "@asakatsu_oji", text: "寝ない宣言をして寝るの、毎朝の自分を見ている気持ちになります" },
+    { by: "@ramen_meguri", text: "降りる駅を決めておくと、寝すぎても安心ですね" },
   ],
   "@jitensha_tsukin": [
     { by: "@tenki_hito", text: "明日は晴れなので、自転車が勝つ日ですね" },
     { by: "@densha_nemuri", text: "雨の日の電車は混むので、寝ながら負けます" },
+    { by: "@densha_nemuri", text: "雨の日は電車の混み具合も気になります" },
   ],
   "@weekend_piano": [
     { by: "@kintore_bu", text: "筋トレも同じで、止まる場所を決めると続きます" },
     { by: "@kanyou_shokubutsu", text: "毎回同じ場所で止まるのがわかると、練習の計画が立てやすいですね" },
+    { by: "@jitensha_tsukin", text: "止まるところを、ゆっくり練習するのがおすすめです" },
   ],
   "@kanyou_shokubutsu": [
     { by: "@nekojarashi_nou", text: "今年は耐えたのはおめでとうございます。株の数が多いと枯れやすいので" },
     { by: "@shinya_jisui", text: "水やりを忘れないように、冷蔵庫に付箋を貼るのをおすすめします" },
+    { by: "@shinya_jisui", text: "水やりの予定をスマホに入れると、忘れにくいです" },
   ],
   "@torisugari_neko": [
     { by: "@yajiuma_01", text: "レスバです、見ての通り" },
     { by: "@tsukkomi_tantou", text: "なにしてんのって、今まさに言い合いしてる最中ｗ" },
+    { by: "@popcorn_kakari", text: "通りすがりなら、ぜひ最後まで見ていってください" },
   ],
   "@yajiuma_01": [
     { by: "@torisugari_neko", text: "もう少し待って。今いいところ" },
     { by: "@popcorn_kakari", text: "待つのも楽しみのうち。ポップコーン準備中です" },
+    { by: "@torisugari_neko", text: "続きは、もう少ししたら投稿されるかもしれません" },
   ],
   "@chuuritsu": [
     { by: "@heiwa_shugi", text: "わかるなら、両方の言い分を一行ずつまとめてみては" },
     { by: "@tsukkomi_tantou", text: "わかるなら、どっちかに決めろと言われるやつ" },
+    { by: "@matome_shokunin", text: "どちらにも理由があるなら、判断は読んだ人に任せたいです" },
   ],
   "@popcorn_kakari": [
     { by: "@shinpan_fan", text: "審判のコメントも見てね。ちょっと厳しめです" },
     { by: "@yajiuma_01", text: "見守るのはいいけど、ポップコーン食べ過ぎ注意" },
+    { by: "@heiwa_shugi", text: "ポップコーンは、何味が好きですか" },
   ],
   "@matome_shokunin": [
     { by: "@chuuritsu", text: "まとめるなら、両方の言い分を一行ずつ入れてほしいです" },
     { by: "@shinpan_fan", text: "まとめの最後に、審判の点数も入れてください" },
+    { by: "@tsukkomi_tantou", text: "まとめの一行目に結論を書くと、わかりやすいです" },
   ],
   "@tsukkomi_tantou": [
     { by: "@chuuritsu", text: "たしかに、反論の形になってないですね" },
     { by: "@torisugari_neko", text: "草って言う人、だいたい反論できてないの確認済み（ｗ）" },
+    { by: "@shinpan_fan", text: "反論になっているか、一度整理してみるとよさそうです" },
   ],
   "@heiwa_shugi": [
     { by: "@tsukkomi_tantou", text: "お茶より、先に言い分の続きを聞きたい" },
     { by: "@yajiuma_01", text: "お茶は賛成。続きは飲みながらで" },
+    { by: "@yajiuma_01", text: "お茶の時間を作るなら、少し休憩も大事ですね" },
   ],
   "@shinpan_fan": [
     { by: "@matome_shokunin", text: "審判のコメントをまとめると、点数の理由が見えてきます" },
     { by: "@popcorn_kakari", text: "わかる、審判の一言でテンションが上がる" },
+    { by: "@chuuritsu", text: "審判の点数の理由も、あわせて読むと面白いです" },
   ],
   "@shinya_fukurou": [
     { by: "@kuuki_yomu", text: "3回読んだなら、通知も3回見ることになりますね" },
     { by: "@yajiuma_01", text: "3回は多い。4回目でやっと内容がわかるやつ" },
+    { by: "@kuuki_yomu", text: "3回読んだところが、特に気になる場所ですか" },
   ],
   "@kuuki_yomu": [
     { by: "@shinya_fukurou", text: "通知の数を全部読むと、夜が明けます" },
     { by: "@heiwa_shugi", text: "通知をオフにして、あとでまとめて見てください" },
+    { by: "@shinya_fukurou", text: "通知を整理すると、だいぶ楽になりますよ" },
   ],
 };
 
@@ -916,4 +942,13 @@ export const TOPIC_REPLIES: Record<string, string[]> = {
   "#ナイスプレー": ["ナイスプレー、何度見てもかっこいいです", "あのプレーの場面をもう一度見たいです"],
   "引退試合": ["引退試合、お疲れさまでしたという気持ちです", "最後まで見届けたいです"],
   "#朝ラン": ["朝ラン、気持ちよさそうですね", "朝の空気を感じながら走るのがいいですよね"],
+  "#論破王決定戦": ["論破王決定戦、どんな勝負になるのか楽しみです", "勝ち負けより、言い方が大事だと思います"],
+  "#きのこたけのこ論争": ["きのこ派もたけのこ派も、どちらの気持ちもわかります", "この論争、いつ決着するのか気になります"],
+  "#それってあなたの感想": ["感想だとしても、事実を一つ添えると説得力が増しますよね", "感想と事実の違い、大事だと思います"],
+  "#審判のコメントが好き": ["審判のコメント、わかりやすくて好きです", "点数の理由が書いてあるのがいいですよね"],
+  "#朝ごはん何派": ["朝ごはん派です。おにぎり一つでも食べると元気が出ます", "朝ごはんを抜く日もあるので、少し反省しています"],
+  "唐揚げにレモン": ["唐揚げにレモン、賛成派です", "レモンなしでも、マヨネーズがあれば十分です"],
+  "#既読スルー": ["既読スルーは、つい気になってしまいますよね", "返信が遅れるのは忙しいからだと思うようにしています"],
+  "#猫のいる生活": ["猫がいると、毎日が楽しいですよね", "猫の写真、もっと見せてください"],
+  "ひんやり枕": ["ひんやり枕、夏だけでなく冬にも使えそうです", "寝苦しい夜にはぴったりですね"],
 };

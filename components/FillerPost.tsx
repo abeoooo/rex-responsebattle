@@ -55,11 +55,11 @@ export function FillerPost({
           <span className="truncate text-[#71767b]">
             {post.handle} · {time}
           </span>
-          <PostMenuButton meta={postId ? { postId, name: post.name, handle: post.handle, icon: post.icon, text: post.text, time, counts: fillerCounts(post.likes) } : undefined} />
+          <PostMenuButton meta={postId ? { postId, name: post.name, handle: post.handle, icon: post.icon, text: post.text, time, counts: fillerCounts(post.likes, postId) } : undefined} />
         </p>
         <p className="mt-0.5 whitespace-pre-wrap text-[15px] leading-snug text-[#e7e9ea]">{post.text}</p>
         {post.video && <VideoCard {...post.video} />}
-        <PostActions {...fillerCounts(post.likes)} postId={postId} />
+        <PostActions {...fillerCounts(post.likes, postId ?? "")} postId={postId} />
       </div>
     </article>
   );
@@ -178,7 +178,7 @@ export function SimplePost({
           <span className="truncate text-[#71767b]">
             {handle} · {time}
           </span>
-          <PostMenuButton meta={postId ? { postId, name, handle, icon, text, time, counts: simpleCounts(likes) } : undefined} />
+          <PostMenuButton meta={postId ? { postId, name, handle, icon, text, time, counts: simpleCounts(likes, postId) } : undefined} />
         </p>
         {replyTo && (
           <p className="text-[15px] leading-5 text-[#71767b]">
@@ -186,7 +186,7 @@ export function SimplePost({
           </p>
         )}
         <p className="mt-0.5 text-[15px] leading-5 text-[#e7e9ea]">{text}</p>
-        <PostActions {...simpleCounts(likes)} postId={postId} />
+        <PostActions {...simpleCounts(likes, postId ?? "")} postId={postId} />
       </div>
     </article>
   );

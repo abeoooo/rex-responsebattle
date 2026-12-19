@@ -435,7 +435,7 @@ export default function BattlePage() {
           icon: FILLER_POSTS[f].icon,
           text: FILLER_POSTS[f].text,
           time: FILLER_TIMES[f],
-          counts: fillerCounts(FILLER_POSTS[f].likes),
+          counts: fillerCounts(FILLER_POSTS[f].likes, `filler-${f}`),
         })
       }
     />
@@ -478,7 +478,7 @@ export default function BattlePage() {
         likes={likes}
         postId={`spec-${index}-${k}`}
         onProfile={() => openProfile(s.handle)}
-        onOpen={() => openDetail({ postId: `spec-${index}-${k}`, name: s.name, handle: s.handle, icon: s.icon, text: s.text, time: ago(index), counts: simpleCounts(likes) })}
+        onOpen={() => openDetail({ postId: `spec-${index}-${k}`, name: s.name, handle: s.handle, icon: s.icon, text: s.text, time: ago(index), counts: simpleCounts(likes, `spec-${index}-${k}`) })}
       />
     );
   };
@@ -503,9 +503,6 @@ export default function BattlePage() {
         time={pastTimeOf(handle, k, startedAt ?? new Date(2026, 11, 19).getTime())}
         postId={id}
         onProfile={() => openProfile(p >= 0 ? (p as PlayerIndex) : handle)}
-        onOpen={() =>
-          openDetail({ postId: id, name: u.name, handle, icon: u.icon, text, time: pastTimeOf(handle, k, startedAt ?? new Date(2026, 11, 19).getTime()), counts: fillerCounts(20 + ((hashOf(id) * 3) % 3000)) })
-        }
         iconColor={p >= 0 ? `${PLAYER_BG[colorOf(p as PlayerIndex)]} text-[17px] font-bold text-white` : undefined}
       />
     );
@@ -529,7 +526,7 @@ export default function BattlePage() {
         time={k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`}
         postId={id}
         onProfile={() => openProfile(u.handle)}
-        onOpen={() => openDetail({ postId: id, name: u.name, handle: u.handle, icon: u.icon, text, time: k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`, counts: fillerCounts(searchLikes(q, k)), topic: word })}
+        onOpen={() => openDetail({ postId: id, name: u.name, handle: u.handle, icon: u.icon, text, time: k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`, counts: fillerCounts(searchLikes(q, k), id), topic: word })}
       />
     );
   };
@@ -710,7 +707,7 @@ export default function BattlePage() {
       {repliesOfPost(p).map((r, k) => {
         const id = `${p.postId}-r${k}`;
         const likes = 25 + k * 40;
-        const meta: PostMeta = { postId: id, name: r.name, handle: r.handle, icon: r.icon, text: r.text, time: "いま", counts: simpleCounts(likes), topic: p.topic };
+        const meta: PostMeta = { postId: id, name: r.name, handle: r.handle, icon: r.icon, text: r.text, time: "いま", counts: simpleCounts(likes, id), topic: p.topic };
         return (
           <SimplePost
             key={id}
@@ -747,7 +744,7 @@ export default function BattlePage() {
               likes={likes}
               postId={id}
               onProfile={() => openProfile(q.handle)}
-              onOpen={() => openDetail({ postId: id, name: q.name, handle: q.handle, icon: q.icon, text: q.text, time: "いま", counts: simpleCounts(likes), topic: p.topic })}
+              onOpen={() => openDetail({ postId: id, name: q.name, handle: q.handle, icon: q.icon, text: q.text, time: "いま", counts: simpleCounts(likes, id), topic: p.topic })}
             />
             <div className="mx-4 mb-3 rounded-xl border border-[#2f3336] px-3 py-2 text-[14px] leading-5">
               <p className="font-bold text-[#e7e9ea]">{p.name} <span className="font-normal text-[#71767b]">{p.handle}</span></p>

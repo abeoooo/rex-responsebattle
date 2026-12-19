@@ -27,17 +27,23 @@ export type PostMeta = {
 
 export const PostMenuContext = createContext<((meta: PostMeta) => void) | null>(null);
 
+/**
+ * 投稿への返信の数（2 か 3。投稿のIDで決まり、いつも同じ）。
+ * 返信（-r0 など）と、引用（-q0 など）には、返信をつけない（0）。
+ */
+export const replyCountOf = (postId: string): number => (/-(r|q)\d+$/.test(postId) ? 0 : 2 + (hashOf(postId) % 2));
+
 /** 関係ない投稿（FILLER_POSTS）の数字。FillerPost の表示と同じ式 */
-export const fillerCounts = (likes: number): Counts => ({
-  replies: Math.round(likes / 40),
+export const fillerCounts = (likes: number, postId: string): Counts => ({
+  replies: replyCountOf(postId),
   reposts: Math.round(likes / 9),
   likes,
   views: likes * 23,
 });
 
 /** 観客の返信など、アイコンが絵文字のふつうの投稿の数字。SimplePost の表示と同じ式 */
-export const simpleCounts = (likes: number): Counts => ({
-  replies: Math.round(likes / 40),
+export const simpleCounts = (likes: number, postId: string): Counts => ({
+  replies: replyCountOf(postId),
   reposts: Math.round(likes / 9),
   likes,
   views: likes * 23 + 15,
@@ -64,38 +70,6 @@ const hashOf = (s: string) => {
   return h;
 };
 
-/** 投稿への返信が足りないときに足す、どの投稿にも合う反応 */
-const REACTIONS: string[] = [
-  "なるほど、そういう見方もありますね",
-  "ちょっと笑いました",
-  "同じ意見です",
-  "もう少し詳しく教えてください",
-  "それは気になりますね",
-  "ほんとそれです",
-  "わかりみが深いです",
-  "ここまで読みました",
-  "続きがあったら教えてください",
-  "これは議論になりそう",
-  "言いたいことはわかります",
-  "読んでいて楽しかったです",
-  "うーん、もう一回考えてみます",
-  "ちょっと意外でした",
-  "シェアしておきます",
-  "このやりとり好きです",
-  "それでいいと思います",
-  "面白い視点ですね",
-  "もっと見たいです",
-  "おつかれさまです",
-];
-
-/** トレンドのワードを入れて、返信が足りないときに足す文（ワードの話題に合う言い方） */
-const TOPIC_FILLERS: ((word: string) => string)[] = [
-  (w) => `${w}、みなさんはどう思いますか`,
-  (w) => `${w}の話、もっと聞きたいです`,
-  (w) => `${w}の情報、どこで見られますか`,
-  (w) => `${w}、続報があったら教えてください`,
-];
-
 /** 投稿の本文に入っている、トレンドの一言（SEARCH_LINE_REPLIES のキー）を探す。長い言葉を優先 */
 const lineKeyOf = (text: string): string | undefined =>
   Object.keys(SEARCH_LINE_REPLIES)
@@ -108,7 +82,7 @@ const lineKeyOf = (text: string): string | undefined =>
  */
 export const repliesOfPost = (p: Pick<PostMeta, "postId" | "handle" | "topic" | "text" | "counts">): SpectatorReply[] => {
   const n = p.counts.replies;
-  const h = hashOf(p.postId ?? p.text);
+  const h = hashOf(p.postId);
   const authored = repliesFor(p.handle);
   const lineKey = p.topic ? lineKeyOf(p.text) : undefined;
   // トレンドのワードに決めた返信（あれば）→ 一言に合わせた返信
@@ -120,14 +94,7 @@ export const repliesOfPost = (p: Pick<PostMeta, "postId" | "handle" | "topic" | 
           const a = SPECTATOR_REPLIES[(h + k * 3) % SPECTATOR_REPLIES.length];
           return { name: a.name, handle: a.handle, icon: a.icon, text };
         });
-  const list = [...base];
-  // 足りない分：トレンドなら、ワードに合う言い方で埋める。それ以外は、どの投稿にも合う反応
-  const fill = p.topic ? TOPIC_FILLERS.map((f) => f(p.topic as string)) : REACTIONS;
-  for (let i = 0; list.length < n; i++) {
-    const a = SPECTATOR_REPLIES[(h + i * 7 + 1) % SPECTATOR_REPLIES.length];
-    list.push({ name: a.name, handle: a.handle, icon: a.icon, text: fill[(h + i) % fill.length] });
-  }
-  return list.slice(0, n);
+  return base.slice(0, n);
 };
 
 /** 投稿を引用したポスト（返信と同じ内容を、逆の順番で出す。元の投稿は引用の下に出す） */
