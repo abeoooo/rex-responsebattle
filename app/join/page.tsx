@@ -2,6 +2,8 @@
 // スマホの入口（/join?room=部屋コード）。PC の待機画面の QR コードを読むと、ここが開く。
 // 部屋に入れるかを確かめて、部屋コードを覚えてから、トップ画面（/）へ進む。
 // 入れないとき（部屋がない・満員・もう始まっている）は、理由を表示する。
+//
+// ※ レスバ（口論バトル）のことは内緒なので、画面に出す文言に「分身」「レスバ」「バトル」などを入れないこと。
 
 "use client";
 
@@ -29,7 +31,7 @@ export default function JoinPage() {
       try {
         const room = await fetchRoom(code);
         if (room.status !== "waiting") {
-          setError("この部屋のバトルは、もう始まっています。");
+          setError("この部屋は、もう締め切られました。");
         } else if (room.participants.length >= room.maxPlayers) {
           setError("この部屋は満員です。");
         } else {

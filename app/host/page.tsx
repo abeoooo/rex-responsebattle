@@ -1,10 +1,15 @@
 // このファイルは何をするか：
 // PC の待機画面（/host）。会場のスクリーンに映す画面。
 // 1. 開くと部屋ができて、スマホ用の入口（QR コード）が出る
-// 2. スマホで診断を終えた人の分身が、右側に順に並ぶ（2秒ごとに更新、最大4人）
-// 3. 「バトル開始」を押すと、バトル画面（/battle）へ進む
+// 2. スマホで診断を終えた人の結果（タイプ）が、右側に順に並ぶ（2秒ごとに更新、最大4人）
+// 3. 開始ボタンを押すと、バトル画面（/battle）へ進む
 //
 // この画面だけは PC の横長の画面が前提（ほかの画面はスマホ縦）。
+//
+// ※ レスバ（口論バトル）のことは、バトルが始まるまで内緒にする。
+//   なので、この画面は「みんなの性格診断の結果が集まる画面」に見せる。
+//   画面に出す文言に「分身」「レスバ」「バトル」「対戦」などを入れないこと。
+//   レスバ用の情報（論理力・煽り力などのステータス、戦い方、弱点）も、ここでは表示しない。
 
 "use client";
 
@@ -13,16 +18,23 @@ import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useGame } from "@/context/GameContext";
 import { createRoom, fetchRoom, startRoom } from "@/lib/roomClient";
+import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, type AxisKey } from "@/lib/diagnosis";
 import { MIN_PLAYERS_TO_START, canStart, pickFighters, type Participant, type Room } from "@/lib/roomRules";
-import type { Stats } from "@/types";
 
 const POLL_INTERVAL_MS = 2000; // 参加者の一覧を更新する間隔
 const HOST_ROOM_KEY = "rex-host-room-code"; // 再読み込みしても同じ部屋を使えるように、部屋コードを覚えておく
 const QR_SIZE_PX = 320; // QR コードの大きさ。会場の後ろの席からでも読めるように大きめにする
 
-// ステータスの表示名
-const STAT_LABELS: Record<keyof Stats, string> = { logic: "論理力", provoke: "煽り力", mental: "メンタル", humor: "ユーモア" };
-const STAT_KEYS = Object.keys(STAT_LABELS) as (keyof Stats)[];
+/** 軸の左右の意味（バーの両端に出す） */
+const AXIS_WORDS: Record<AxisKey, [string, string]> = {
+  EI: ["外向", "内向"],
+  SN: ["現実", "直感"],
+  TF: ["論理", "感情"],
+  JP: ["計画", "柔軟"],
+};
+// 開始ボタンの文言。レスバだとばれないように、診断の続きに見える言葉にしている
+const START_LABEL = "相性診断をはじめる";
+
 const SLOT_COLORS = ["bg-rose-500", "bg-sky-500", "bg-emerald-500", "bg-amber-500"]; // 参加者ごとの色
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "エラーが発生しました");
@@ -81,7 +93,7 @@ export default function HostPage() {
     return () => clearInterval(timer);
   }, [code, waiting]);
 
-  /** バトル開始：部屋を「始まった」にして、対戦する2体を決めてバトル画面へ */
+  /** 開始ボタン：部屋を「始まった」にして、対戦する2体を決めてバトル画面へ（ここで初めてレスバだと明かす） */
   const start = async () => {
     if (!room) return;
     setStarting(true);
@@ -106,8 +118,8 @@ export default function HostPage() {
     <main className="flex min-h-dvh flex-col gap-8 bg-black px-10 py-8 text-white">
       <header className="flex items-end justify-between">
         <div>
-          <p className="text-sm font-bold tracking-widest text-zinc-500">AI分身レスバ</p>
-          <h1 className="text-5xl font-black">参加者を待っています</h1>
+          <p className="text-sm font-bold tracking-widest text-zinc-500">MBTI風 性格診断</p>
+          <h1 className="text-5xl font-black">みんなのタイプ</h1>
         </div>
         <p className="text-2xl font-bold text-zinc-400">
           <span className="text-5xl font-black text-white">{participants.length}</span> / {maxPlayers} 人
@@ -119,7 +131,7 @@ export default function HostPage() {
       <div className="grid flex-1 grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         {/* 左：スマホ用の入口 */}
         <section className="flex flex-col items-center justify-center gap-5 rounded-3xl border border-zinc-800 bg-zinc-900 p-8 text-center">
-          <p className="text-xl font-bold">スマホで読み取って参加しよう</p>
+          <p className="text-xl font-bold">スマホで読み取って診断しよう</p>
           {/* QR コード。黒い画面の上でも読めるように、白い枠の中に描く */}
           <div className="rounded-2xl bg-white p-2">
             <canvas ref={qrCanvas} width={QR_SIZE_PX} height={QR_SIZE_PX} aria-label="参加用の QR コード" />
@@ -147,16 +159,14 @@ export default function HostPage() {
           <p className="text-sm text-zinc-400">
             {participants.length < MIN_PLAYERS_TO_START
               ? `${MIN_PLAYERS_TO_START}人そろうと始められます`
-              : participants.length > MIN_PLAYERS_TO_START
-                ? "いまは、先に参加した2人で対戦します"
-                : "準備OK！"}
+              : "準備OK！"}
           </p>
           <button
             onClick={start}
             disabled={!room || !canStart(room) || starting}
             className="rounded-full bg-white px-12 py-5 text-2xl font-black text-black disabled:opacity-30"
           >
-            {starting ? "準備中…" : "バトル開始"}
+            {starting ? "準備中…" : START_LABEL}
           </button>
         </div>
       </footer>
@@ -169,34 +179,59 @@ function ParticipantCard({ index, participant }: { index: number; participant?: 
   if (!participant) {
     return (
       <div className="flex min-h-40 items-center justify-center rounded-3xl border-2 border-dashed border-zinc-800 text-zinc-600">
-        <p className="animate-pulse font-bold">参加待ち…</p>
+        <p className="animate-pulse font-bold">診断中の人を待っています…</p>
       </div>
     );
   }
 
   const { avatar } = participant;
+  const { profile } = avatar;
+  const archetype = archetypeOf(profile.scores);
   return (
-    <div className="flex min-h-40 flex-col gap-3 rounded-3xl border border-zinc-800 bg-zinc-900 p-5">
+    <div className="flex min-h-40 flex-col justify-center gap-5 rounded-3xl border border-zinc-800 bg-zinc-900 p-6">
       <div className="flex items-center gap-3">
         <span className={`flex size-12 shrink-0 items-center justify-center rounded-full text-xl font-black ${SLOT_COLORS[index % SLOT_COLORS.length]}`}>
           {index + 1}
         </span>
-        <div className="min-w-0">
-          <p className="truncate text-2xl font-black">{avatar.name}</p>
-          <p className="truncate text-sm text-zinc-400">{avatar.type}</p>
-        </div>
+        <p className="min-w-0 flex-1 truncate text-2xl font-black">{avatar.name}</p>
+        {/* タイプ（4文字）。例：ENTP */}
+        <p className="shrink-0 text-4xl font-black tracking-wider">{profile.type}</p>
       </div>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-        {STAT_KEYS.map((key) => (
-          <div key={key} className="flex items-center gap-2">
-            <span className="w-16 shrink-0 text-zinc-400">{STAT_LABELS[key]}</span>
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-800">
-              <div className="h-full rounded-full bg-white" style={{ width: `${avatar.stats[key] * 10}%` }} />
-            </div>
-            <span className="w-5 text-right font-bold tabular-nums">{avatar.stats[key]}</span>
-          </div>
+      <p className="text-zinc-300">
+        <span className="font-bold text-white">{profile.archetype}</span>：{archetype.description}
+      </p>
+      <ul className="grid grid-cols-2 gap-x-5 gap-y-3">
+        {AXIS_KEYS.map((axis) => (
+          <AxisBar key={axis} axis={axis} score={profile.scores[axis]} />
         ))}
-      </div>
+      </ul>
     </div>
+  );
+}
+
+/** 1つの軸のスコアバー。真ん中から、寄っている側に伸びる。例：E 外向 ━━┃   内向 I */
+function AxisBar({ axis, score }: { axis: AxisKey; score: number }) {
+  const [left, right] = AXIS_RULES[axis].letters;
+  const [leftWord, rightWord] = AXIS_WORDS[axis];
+  const width = Math.min(50, (Math.abs(score) / MAX_AXIS_SCORE) * 50); // バーの長さ（%）。半分の幅が最大
+
+  return (
+    <li className="space-y-1">
+      <div className="flex justify-between text-xs text-zinc-500">
+        <span className={score > 0 ? "font-bold text-white" : ""}>
+          {left} {leftWord}
+        </span>
+        <span className={score < 0 ? "font-bold text-white" : ""}>
+          {rightWord} {right}
+        </span>
+      </div>
+      <div className="relative h-2 rounded-full bg-zinc-800">
+        <div
+          className="absolute inset-y-0 rounded-full bg-white"
+          style={score > 0 ? { right: "50%", width: `${width}%` } : { left: "50%", width: `${width}%` }}
+        />
+        <div className="absolute inset-y-[-2px] left-1/2 w-px bg-zinc-500" />
+      </div>
+    </li>
   );
 }
