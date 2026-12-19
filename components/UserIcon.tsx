@@ -6,6 +6,7 @@
 //   お店・bot・審判のロゴは、このアプリ用に作ったもの。ハックツ中の人チャンネルはチャンネルのアイコン
 // レスバに出る人（@player1〜@player4）は、Discord でログインして参加した人なら、その人の Discord のアイコンを出す
 //   （分身の iconUrl。PC の待機画面で開始したときに付く。lib/roomRules.ts の pickFighters）
+// imageUrl を渡すと、その Discord のアイコンを出す（タイムラインに流す、ほかの人の今までのレスバ用）
 
 "use client";
 
@@ -58,6 +59,8 @@ const SPECIAL_ICONS: Record<string, string> = {
   "@techhouse_works": "/avatars/techhouse_works.png", // TechHouse.Works株式会社のアイコン画像
   "@rizap_tech_pr": "/avatars/rizap_tech_pr.png", // RIZAPテクノロジーズ株式会社のアイコン画像
   "@nulabjp": "/avatars/nulabjp.png", // 株式会社ヌーラボのアイコン画像
+  "@KDDITechnology": "/avatars/KDDITechnology.png", // 株式会社KDDIテクノロジーのアイコン画像
+  "@WingArc": "/avatars/WingArc.png", // ウイングアーク1st株式会社のアイコン画像
 };
 
 /** @ID からアイコン画像のパスを返す（なければ undefined） */
@@ -76,6 +79,7 @@ export default function UserIcon({
   size = 40,
   textClass = "text-xl",
   className = "",
+  imageUrl,
   onClick,
 }: {
   handle?: string; // @ID（アイコン画像を探すのに使う）
@@ -84,6 +88,7 @@ export default function UserIcon({
   size?: number; // 大きさ（px）
   textClass?: string; // 画像がないときの文字の大きさ
   className?: string;
+  imageUrl?: string; // Discord のアイコンの URL（Discord の画像のときだけ出す）
   onClick?: (e: MouseEvent) => void;
 }) {
   const { avatars } = useGame();
@@ -91,7 +96,7 @@ export default function UserIcon({
 
   // レスバに出る人で、Discord のアイコンがあれば、それを出す
   const player = playerOfHandle(handle);
-  const discordIcon = player === null ? undefined : avatars?.[player]?.iconUrl;
+  const discordIcon = imageUrl ?? (player === null ? undefined : avatars?.[player]?.iconUrl);
   if (isDiscordIconUrl(discordIcon)) {
     return (
       // Discord のアイコン。外のサイトの画像なので、Next.js の画像の仕組み（next/image）は使わず、そのまま表示する

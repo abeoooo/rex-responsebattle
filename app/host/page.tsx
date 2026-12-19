@@ -23,7 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useGame } from "@/context/GameContext";
-import { callPastPerson, createRoom, fetchPastPeople, fetchRoom, removePastPerson, startRoom } from "@/lib/roomClient";
+import { callPastPerson, createRoom, fetchPastPeople, fetchRoom, removePastPerson, setBattleRoomCode, startRoom } from "@/lib/roomClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, type AxisKey } from "@/lib/diagnosis";
 import {
   MIN_PLAYERS_TO_START,
@@ -66,7 +66,7 @@ const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "エラ�
 
 export default function HostPage() {
   const router = useRouter();
-  const { setAvatars, setBattle } = useGame();
+  const { setAvatars, setBattle, setOpening } = useGame();
   const [room, setRoom] = useState<Room | null>(null);
   const [joinUrl, setJoinUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -148,7 +148,9 @@ export default function HostPage() {
       const fighters = pickFighters(started.participants);
       if (!fighters) throw new Error(`${MIN_PLAYERS_TO_START}人以上そろってから始めてください`);
       setBattle(null); // 前回のバトル結果を消す
+      setOpening(null); // 前回の1レス目も消す（次は自分で打ってから始まる）
       setAvatars(fighters);
+      setBattleRoomCode(room.code); // バトル画面が、この部屋にレスバを送る（スマホにも同じレスバが出る）
       router.push("/battle");
     } catch (e) {
       setError(errorMessage(e));

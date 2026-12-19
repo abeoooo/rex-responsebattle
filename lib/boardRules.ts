@@ -89,8 +89,8 @@ export const MAX_AI_CALLS_PER_DAY = 400;
 /** 前の作り（人気度の無いころ）のスレッドで使う、レスとレスのあいだの時間（ミリ秒） */
 export const POST_GAP_MIN = 2500;
 export const POST_GAP_MAX = 6000;
-/** 前のスレッドが立ってから、次のスレッドを立てるまでの時間（ミリ秒） */
-export const NEW_THREAD_INTERVAL = 60_000;
+/** 前のスレッドが立ってから、次のスレッドを立てるまでの時間（ミリ秒）。15秒に1回 */
+export const NEW_THREAD_INTERVAL = 15_000;
 /** 1日（24時間）に立てるスレッドの上限（AI を呼ぶとお金がかかるので） */
 export const MAX_THREADS_PER_DAY = 200;
 /** 画面に出すスレッドの数（新しいほうから） */

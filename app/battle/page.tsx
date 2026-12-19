@@ -2,6 +2,7 @@
 // バトル画面（/battle）。/api/battle を呼んでレスバを受け取り、発言を1つずつSNS風の画面に出していく。
 // 画面は押して行き来する（ページは変わらず、この中で切り替える）：
 //   1. ホーム（タイムライン）… おすすめ／フォロー中。レスバの最初のつぶやきが流れてくる。関係ない投稿や広告も混ざる
+//      おすすめには、ほかの人たちの今までのレスバ（/api/battles）も流れる。押すと、そのレスバの言い合いが全部読める
 //   2. スレッド … タイムラインのレスバを押すと開く。ここを開いてから、レスが少しずつ増えていく
 //   3. 投稿の詳細 … スレッドの発言を押すと開く。その発言への返信（次の発言・審判・観客のコメント）が見られる
 //   下のナビゲーションからは、見つける（トレンド入り）・通知・メッセージ（components/SnsPanels.tsx）、
@@ -10,6 +11,10 @@
 // 全部終わったら、右下の「結果を見る」で勝敗画面（/winner）へ進む。
 // レスバに出るのは2〜4人。3〜4人のときは乱戦で、発言ごとに「言い返した相手」（turn.target）への返信として出す。
 // 「自分」（ホームの左上のアイコン・通知・いいね欄）は、プレイヤー1 として見せる。
+// PC の待機画面から始めたときは、受け取ったレスバを部屋にも送る（lib/sharedBattle.ts）。部屋に参加したスマホは、
+// 結果画面でそれを待っていて、届いたらこの画面を開く（スマホではレスバを作らず、届いたものをそのまま同じように出す）。
+// 発言は、どの端末も「PC がスレッドを開いた時刻 + 番号 × TURN_INTERVAL_MS」に出すので、PC とスマホで同時に出る。
+// PC はスレッドを開いた時刻を部屋に送り、スマホはそれを1秒ごとに見に行く（端末ごとの時計のズレはサーバーの時計で直す）。
 // スマホとパソコンで見た目を変える：スマホは下にナビゲーション、パソコン（画面が広いとき）は
 // 左にナビゲーション・右にトレンドの列を出す（components/DesktopSidebars.tsx）。
 
@@ -48,17 +53,24 @@ import {
   type Trend,
 } from "@/components/timelineFillers";
 import { useGame } from "@/context/GameContext";
+import { fetchRoomBattle, getBattleRoomCode, getWatchRoomCode, sendThreadOpenedAt, shareBattleToRoom } from "@/lib/roomClient";
+import { FIRST_TURN_DELAY_MS, TURN_INTERVAL_MS, turnDueAt } from "@/lib/sharedBattle";
 import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } from "@/lib/players";
 import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
+import PostActions from "@/components/PostActions";
+import { PostMenuContext, PostMenuSheet, PostMenuButton, fillerCounts, quotesOfPost, repliesOfPost, simpleCounts, type PostMeta } from "@/components/PostMenu";
+import { agoLabel, isSameBattle, type PastBattle } from "@/lib/pastBattles";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
-const TURN_INTERVAL_MS = 2500; // 次の発言を出すまでの時間
+const WATCH_POLL_MS = 1000; // スマホが、PC がスレッドを開いたかを見に行く間隔
+/** いまの時刻。画面を押したときの処理（go）から使う（描画中には呼ばない） */
+const clockNow = () => Date.now();
 const HANDLES = PLAYER_HANDLES; // 分身の @ID（プレイヤー1〜4。lib/players.ts）
 const SPECTATORS_PER_POST = 3; // 投稿の詳細に出す観客のコメントの数
 const GROW_MS = 12000; // 投稿してから、いいね等が伸びきるまでの時間
 const TICK_MS = 400; // いいね等の数字を更新する間隔
-const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間"]; // タイムラインの関係ない投稿の時間
+const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間", "5時間", "6時間", "8時間", "半日前", "昨日", "昨日", "2日前", "3日前"]; // タイムラインの関係ない投稿の時間
 
 // プロフィールを開く人：番号 = レスバに出た人（0〜3）、それ以外は @ID（"@judge" = 審判、ほかは関係ない投稿の人など）
 type Who = PlayerIndex | string;
@@ -101,6 +113,9 @@ type View =
   | { name: "home" }
   | { name: "thread" }
   | { name: "post"; index: number }
+  | { name: "pastThread"; index: number } // ほかの人の今までのレスバ（pastBattles の index 番目）
+  | { name: "detail"; post: PostMeta; from?: View } // 観客・一般の人の投稿の詳細（返信が見られる）。from = 開く前の画面（戻る先）
+  | { name: "quotes"; post: PostMeta } // その投稿を引用したポスト
   | { name: "explore" }
   | { name: "notifications" }
   | { name: "messages" }
@@ -131,6 +146,9 @@ const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
   home: "home",
   thread: "home",
   post: "home",
+  pastThread: "home",
+  detail: "home",
+  quotes: "home",
   explore: "explore",
   notifications: "notifications",
   messages: "messages",
@@ -186,26 +204,23 @@ export default function BattlePage() {
   const router = useRouter();
   const { avatars, opening, battle, loaded, setOpening, setBattle } = useGame();
   const [error, setError] = useState<string | null>(null);
-  // 過去にレスバをしたアカウント（タイムラインに流す）。取れなくても画面は普通に出す
-  const [pastAccounts, setPastAccounts] = useState<{ name: string; type: string; discordName: string | null }[]>([]);
+  // ほかの人たちの今までのレスバ（タイムラインに流す）。取れなくても画面は普通に出す
+  const [pastFetched, setPastFetched] = useState<{ at: number; list: PastBattle[] }>({ at: 0, list: [] });
   useEffect(() => {
-    fetch("/api/rooms/past")
+    fetch("/api/battles")
       .then((res) => (res.ok ? res.json() : []))
-      .then((list) => setPastAccounts(Array.isArray(list) ? list : []))
-      .catch(() => setPastAccounts([]));
+      .then((list) => setPastFetched({ at: Date.now(), list: Array.isArray(list) ? list : [] }))
+      .catch(() => setPastFetched({ at: Date.now(), list: [] }));
   }, []);
-  const pastPosts = pastAccounts.map((p, i) => ({
-    name: p.discordName ?? p.name,
-    handle: `@past_${i}`,
-    icon: p.name.slice(0, 1),
-    text: `${p.type}の分身で、レスバに参加しました。`,
-    likes: 0,
-  }));
   const [shown, setShown] = useState(0); // 表示済みの発言数
   const [view, setView] = useState<View>({ name: "home" }); // いま表示している画面
   const [homeTab, setHomeTab] = useState<HomeTab>("recommend"); // ホームのタブ
   const [startedAt, setStartedAt] = useState<number | null>(null); // バトルを受け取った時刻（投稿時刻の表示用）
-  const [threadOpened, setThreadOpened] = useState(false); // スレッドを一度でも開いたか（開くまではレスを増やさない）
+  // スレッドが開かれた時刻（この端末の時計）。開くまではレスを増やさず、開いたらここから TURN_INTERVAL_MS ごとに出す。
+  // PC は自分が開いた時刻、スマホは PC が開いた時刻
+  const [threadAt, setThreadAt] = useState<number | null>(null);
+  const [serverOffset, setServerOffset] = useState<number | null>(null); // PC：この端末とサーバーの時計の差（レスバを部屋に送れたら入る）
+  const announced = useRef(false); // PC：スレッドを開いた時刻を、部屋に送ったか
   const [appearedAt, setAppearedAt] = useState<number[]>([]); // 各発言が画面に出た時刻（いいね等を伸ばすのに使う）
   const [now, setNow] = useState(0); // いまの時刻（TICK_MS ごとに更新）
   const [seenNotifs, setSeenNotifs] = useState(0); // 通知画面で見た通知の数（これより多い分が青い丸の数）
@@ -213,6 +228,11 @@ export default function BattlePage() {
   const [repostedIds, setRepostedIds] = useState<string[]>([]); // 自分がリポストした投稿のID（新しい順）
   const [followingIds, setFollowingIds] = useState<string[]>([]); // 自分がフォローした人の @ID
   const requested = useRef(false);
+  // 三点リーダーのメニュー（開いている投稿・ブックマーク・通報。この画面の中だけで覚える）
+  const [menuMeta, setMenuMeta] = useState<PostMeta | null>(null);
+  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
+  const [reportedIds, setReportedIds] = useState<string[]>([]);
+  const openMenu = setMenuMeta; // 投稿のメニューを開く（setState は毎回同じ関数なので、そのまま渡す）
   const bottomRef = useRef<HTMLDivElement>(null); // スレッドのいちばん下（自動スクロール用）
 
   // バトルを API から取得
@@ -223,12 +243,16 @@ export default function BattlePage() {
       const res = await fetch("/api/battle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatars, opening }),
+        // share … ほかの人のタイムラインに流すために保存するか。見本のバトル（/battle/demo から来たとき）は保存しない
+        body: JSON.stringify({ avatars, opening, share: !new URLSearchParams(window.location.search).has("demo") }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "エラーが発生しました");
       setStartedAt(Date.now());
       setBattle(data as Battle);
+      // 部屋のスマホにも同じレスバを見せる（送れなくても、PC の画面はそのまま進める）
+      const roomCode = getBattleRoomCode();
+      if (roomCode) shareBattleToRoom(roomCode, { opening, battle: data as Battle }).then(setServerOffset, () => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "エラーが発生しました");
     }
@@ -241,6 +265,7 @@ export default function BattlePage() {
       return;
     }
     if (!opening) return; // 最初のつぶやきを打つまでは作らない（打つ画面を出す）
+    if (getWatchRoomCode()) return; // スマホ（PC から届いたレスバを見ている）では作らない
     // まだバトルがない、または前の設定（レスが少ないとき）に作ったバトルが残っていたら、作り直す
     if ((!battle || battle.turns.length < ROUNDS * 2) && !requested.current) {
       requested.current = true; // 二重に呼ばないようにする
@@ -248,21 +273,60 @@ export default function BattlePage() {
     }
   }, [loaded, avatars, opening, battle, fetchBattle, router]);
 
-  // 発言を1つずつ表示（最初のつぶやきだけ出して、スレッドが開かれるまでは続きを出さない）
+  // 発言を1つずつ表示（最初のつぶやきだけ出して、スレッドが開かれるまでは続きを出さない）。
+  // 2つ目からは、スレッドが開かれた時刻から決まった時刻に出す。途中から見始めたときは、出ているはずの発言をまとめて出す
   useEffect(() => {
     if (!battle || shown >= battle.turns.length) return;
-    if (shown >= 1 && !threadOpened) return;
-    const timer = setTimeout(
-      () => {
-        const t = Date.now();
-        setAppearedAt((a) => [...a, t]);
-        setNow(t);
-        setShown((n) => n + 1);
-      },
-      shown === 0 ? 500 : TURN_INTERVAL_MS,
-    );
+    const count = battle.turns.length;
+    const firstDelay = getWatchRoomCode() ? 0 : FIRST_TURN_DELAY_MS; // スマホは、届いたらすぐ1レス目を出す
+    const due = shown === 0 ? Date.now() + firstDelay : turnDueAt(shown, threadAt);
+    if (due === null) return;
+    const timer = setTimeout(() => {
+      const t = Date.now();
+      const times = [shown === 0 ? t : due]; // 各発言が出た時刻（いいね等の伸び方を、PC とスマホでそろえる）
+      for (let n = shown + 1; n < count; n++) {
+        const next = turnDueAt(n, threadAt);
+        if (next === null || next > t) break;
+        times.push(next);
+      }
+      setAppearedAt((a) => [...a, ...times]);
+      setNow(t);
+      setShown(shown + times.length);
+    }, Math.max(0, due - Date.now()));
     return () => clearTimeout(timer);
-  }, [battle, shown, threadOpened]);
+  }, [battle, shown, threadAt]);
+
+  // スマホ：PC がスレッドを開いた時刻を、1秒ごとに見に行く（わかったら止める）
+  useEffect(() => {
+    const code = getWatchRoomCode();
+    if (!code || threadAt !== null) return;
+    const timer = setInterval(() => {
+      fetchRoomBattle(code)
+        .then((watched) => {
+          if (watched?.threadAt != null) setThreadAt(watched.threadAt);
+        })
+        .catch(() => {}); // 一時的な通信エラーは無視して、次の回でやり直す
+    }, WATCH_POLL_MS);
+    return () => clearInterval(timer);
+  }, [threadAt]);
+
+  // PC：スレッドを開いたら、その時刻（サーバーの時計に直したもの）を部屋に送る（スマホがこれに合わせる）。
+  // レスバを部屋に送れたあとで送る（送れていなければ、スマホにはレスバ自体が届いていない）。送れなかったら3回までやり直す
+  useEffect(() => {
+    const code = getBattleRoomCode();
+    if (threadAt === null || serverOffset === null || !code || getWatchRoomCode() || announced.current) return;
+    announced.current = true;
+    (async () => {
+      for (let i = 0; i < 3; i++) {
+        try {
+          await sendThreadOpenedAt(code, threadAt + serverOffset);
+          return;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      }
+    })();
+  }, [threadAt, serverOffset]);
 
   // いいね等を伸ばすため、少しずつ時刻を進める（最後の発言が伸びきったら止める）
   const lastAppeared = appearedAt.at(-1);
@@ -285,7 +349,10 @@ export default function BattlePage() {
 
   /** 画面を切り替えて、いちばん上から見せる */
   const go = (next: View) => {
-    if (next.name === "thread" || next.name === "post") setThreadOpened(true);
+    // スレッドを初めて開いたら、そこからレスが増え始める（スマホは自分では決めず、PC が開いた時刻に合わせる）
+    if ((next.name === "thread" || next.name === "post") && threadAt === null && !getWatchRoomCode()) {
+      setThreadAt(clockNow());
+    }
     // 通知画面を開いた・閉じたときは、そこまでの通知を「見た」ことにする（青い丸が消える）
     if (next.name === "notifications" || view.name === "notifications") setSeenNotifs(notifCount);
     setView(next);
@@ -293,6 +360,9 @@ export default function BattlePage() {
   };
 
   if (!avatars) return null;
+
+  // ほかの人たちの今までのレスバ（いま見ている自分のレスバと同じものは出さない）
+  const pastBattles = pastFetched.list.filter((b) => !isSameBattle(b, opening, avatars[0]?.name));
 
   // ===== ここからホーム（打つ前も、打った後も、同じ画面）。バトルが届くまでは、発言はまだ無い =====
   // 古い（レスが足りない）バトルは使わない
@@ -410,7 +480,24 @@ export default function BattlePage() {
 
   // 関係ない投稿・広告（アイコンを押すとその人のプロフィール）
   const fillerPost = (f: number) => (
-    <FillerPost key={`filler-${f}`} post={FILLER_POSTS[f]} time={FILLER_TIMES[f]} postId={`filler-${f}`} onProfile={() => openProfile(FILLER_POSTS[f].handle)} />
+    <FillerPost
+      key={`filler-${f}`}
+      post={FILLER_POSTS[f]}
+      time={FILLER_TIMES[f]}
+      postId={`filler-${f}`}
+      onProfile={() => openProfile(FILLER_POSTS[f].handle)}
+      onOpen={() =>
+        openDetail({
+          postId: `filler-${f}`,
+          name: FILLER_POSTS[f].name,
+          handle: FILLER_POSTS[f].handle,
+          icon: FILLER_POSTS[f].icon,
+          text: FILLER_POSTS[f].text,
+          time: FILLER_TIMES[f],
+          counts: fillerCounts(FILLER_POSTS[f].likes, `filler-${f}`),
+        })
+      }
+    />
   );
   // ハックツ中の人チャンネルの投稿（動画のカードつき）
   const hackzPost = (k: number) =>
@@ -418,6 +505,50 @@ export default function BattlePage() {
       <FillerPost key={`hackz-${k}`} post={HACKZ_POSTS[k]} time={HACKZ_TIMES[k] ?? "11月"} postId={`hackz-${k}`} onProfile={() => openProfile(HACKZ.handle)} />
     ) : null;
   const adPost = (a: number) => <AdPostView key={`ad-${a}`} ad={AD_POSTS[a]} onProfile={() => openProfile(AD_POSTS[a].handle)} />;
+  // ほかの人の今までのレスバ（k 番目）に出た人。@ID はレスバと名前から作る（Discord の ID などは使わない）
+  const pastUser = (k: number, p: number) => {
+    const b = pastBattles[k];
+    const player = b.players[p] ?? { name: "名無し", type: "" };
+    return { name: player.name, handle: `@past_${hashOf(`${p}-${b.id}`)}`, icon: player.name.slice(0, 1), iconImage: player.iconUrl };
+  };
+  // タイムラインに出す、ほかの人の今までのレスバ：1人目の最初のつぶやきと「スレッドを表示」（押すと全部の発言が読める）
+  const pastBattlePost = (k: number) => {
+    const b = pastBattles[k];
+    if (!b) return null;
+    const { iconImage, ...u } = pastUser(k, 0);
+    const open = () => go({ name: "pastThread", index: k });
+    return (
+      <div key={`pb-${b.id}`} onClick={open} className="cursor-pointer border-b border-[#2f3336] active:bg-[#080808] [&>article]:border-b-0">
+        <FillerPost post={{ ...u, text: b.opening, likes: 10 + (hashOf(b.id) % 500) }} time={agoLabel(b.createdAt, pastFetched.at)} iconImage={iconImage} />
+        <p className="flex items-center gap-3 px-4 pb-3">
+          <span className="flex w-10 justify-center">
+            <span className="h-6 w-6 rounded-full bg-[#333639]" />
+          </span>
+          <span className="text-[15px] text-[#1d9bf0]">スレッドを表示</span>
+        </p>
+      </div>
+    );
+  };
+  // ほかの人の今までのレスバの、全部の発言（言い返した相手への返信として出す）
+  const pastThread = (k: number) => {
+    const b = pastBattles[k];
+    if (!b) return null;
+    const time = agoLabel(b.createdAt, pastFetched.at);
+    return b.turns.map((t, i) => {
+      const { iconImage, ...u } = pastUser(k, t.speaker);
+      return (
+        <SimplePost
+          key={`pt-${b.id}-${i}`}
+          {...u}
+          iconImage={iconImage}
+          time={time}
+          replyTo={i === 0 ? undefined : pastUser(k, t.target).handle}
+          text={t.text}
+          likes={5 + (hashOf(`${i}-${b.id}`) % 300)}
+        />
+      );
+    });
+  };
   // 発言 index への審判の返信と、観客の返信（k 番目）
   const judgeReply = (index: number) => {
     const t = turns[index];
@@ -440,15 +571,17 @@ export default function BattlePage() {
   const spectatorOf = (index: number, k: number) => SPECTATOR_REPLIES[(index * SPECTATORS_PER_POST + k) % SPECTATOR_REPLIES.length];
   const spectatorPost = (index: number, k: number) => {
     const s = spectatorOf(index, k);
+    const likes = Math.round((30 + (((index + 1) * (k + 3) * 17) % 400)) * growth(index));
     return (
       <SimplePost
         key={`spec-${index}-${k}`}
         {...s}
         time={ago(index)}
         replyTo={who(turns[index]).handle}
-        likes={Math.round((30 + (((index + 1) * (k + 3) * 17) % 400)) * growth(index))}
+        likes={likes}
         postId={`spec-${index}-${k}`}
         onProfile={() => openProfile(s.handle)}
+        onOpen={() => openDetail({ postId: `spec-${index}-${k}`, name: s.name, handle: s.handle, icon: s.icon, text: s.text, time: ago(index), counts: simpleCounts(likes, `spec-${index}-${k}`) })}
       />
     );
   };
@@ -474,6 +607,17 @@ export default function BattlePage() {
         postId={id}
         onProfile={() => openProfile(p >= 0 ? (p as PlayerIndex) : handle)}
         iconColor={p >= 0 ? `${PLAYER_BG[colorOf(p as PlayerIndex)]} text-[17px] font-bold text-white` : undefined}
+        onOpen={() =>
+          openDetail({
+            postId: id,
+            name: u.name,
+            handle,
+            icon: u.icon,
+            text,
+            time: pastTimeOf(handle, k, startedAt ?? new Date(2026, 11, 19).getTime()),
+            counts: fillerCounts(20 + ((hashOf(id) * 3) % 3000), id),
+          })
+        }
       />
     );
   };
@@ -496,6 +640,7 @@ export default function BattlePage() {
         time={k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`}
         postId={id}
         onProfile={() => openProfile(u.handle)}
+        onOpen={() => openDetail({ postId: id, name: u.name, handle: u.handle, icon: u.icon, text, time: k === 0 ? "1分" : k < 6 ? `${k * 7}分` : `${k - 4}時間`, counts: fillerCounts(searchLikes(q, k), id), topic: word })}
       />
     );
   };
@@ -554,35 +699,50 @@ export default function BattlePage() {
         {hackzPost(0)}
         {adPost(0)}
         {last >= 0 && judgePost(last)}
+        {pastBattlePost(0)}
         {fillerPost(1)}
         {hackzPost(1)}
+        {pastBattlePost(1)}
         {fillerPost(2)}
         {fillerPost(3)}
         {adPost(1)}
+        {pastBattlePost(2)}
         {hackzPost(2)}
         {fillerPost(4)}
+        {pastBattlePost(3)}
         {fillerPost(5)}
         {adPost(2)}
+        {pastBattlePost(4)}
         {fillerPost(6)}
         {fillerPost(7)}
+        {pastBattlePost(5)}
         {fillerPost(8)}
         {adPost(3)}
+        {pastBattlePost(6)}
         {fillerPost(9)}
         {fillerPost(10)}
+        {pastBattlePost(7)}
         {fillerPost(11)}
         {adPost(4)}
+        {pastBattlePost(8)}
         {fillerPost(12)}
         {fillerPost(13)}
+        {pastBattlePost(9)}
         {adPost(5)}
         {fillerPost(14)}
         {fillerPost(15)}
+        {fillerPost(16)}
+        {fillerPost(17)}
+        {fillerPost(18)}
+        {fillerPost(19)}
+        {fillerPost(20)}
+        {fillerPost(21)}
+        {fillerPost(22)}
+        {fillerPost(23)}
         {adPost(6)}
         {adPost(7)}
         {adPost(8)}
         {adPost(9)}
-        {pastPosts.map((p, i) => (
-          <FillerPost key={`past-${i}`} post={p} time="過去" postId={`past-${i}`} />
-        ))}
       </>
     ) : (
       // フォロー中：レスバに出た人と審判の投稿だけ
@@ -652,6 +812,78 @@ export default function BattlePage() {
       </>
     );
   };
+
+  // 観客・一般の人の投稿の詳細（投稿と、その返信。返信も押せて、さらに詳細が開く）
+  const openDetail = (post: PostMeta) => go({ name: "detail", post, from: view });
+  const detailPage = (p: PostMeta) => (
+    <>
+      <article className="border-b border-[#2f3336] px-4 pt-3 pb-3">
+        <div className="flex items-center gap-3">
+          <UserIcon handle={p.handle} icon={p.icon} textClass="text-[17px]" onClick={() => openProfile(p.handle)} />
+          <div className="min-w-0 flex-1 leading-5">
+            <p className="truncate text-[15px] font-bold text-[#e7e9ea]">{p.name}</p>
+            <p className="truncate text-[15px] text-[#71767b]">{p.handle}</p>
+          </div>
+          <PostMenuButton meta={p} />
+        </div>
+        <p className="mt-3 whitespace-pre-wrap text-[17px] leading-6 text-[#e7e9ea]">{p.text}</p>
+        <p className="mt-4 text-[15px] text-[#71767b]">{p.time}</p>
+        <div className="mt-3 border-t border-[#2f3336] pb-1">
+          <PostActions {...p.counts} postId={p.postId} />
+        </div>
+      </article>
+      {/* 返信（この投稿の内容に合わせたもの。押すとその返信の詳細へ） */}
+      {repliesOfPost(p).map((r, k) => {
+        const id = `${p.postId}-r${k}`;
+        const likes = 25 + k * 40;
+        const meta: PostMeta = { postId: id, name: r.name, handle: r.handle, icon: r.icon, text: r.text, time: "いま", counts: simpleCounts(likes, id), topic: p.topic };
+        return (
+          <SimplePost
+            key={id}
+            name={r.name}
+            handle={r.handle}
+            icon={r.icon}
+            text={r.text}
+            time="いま"
+            replyTo={p.handle}
+            likes={likes}
+            postId={id}
+            onProfile={() => openProfile(r.handle)}
+            onOpen={() => openDetail(meta)}
+          />
+        );
+      })}
+    </>
+  );
+  // 投稿を引用したポスト（押すとその引用の詳細へ）
+  const quotesPage = (p: PostMeta) => (
+    <>
+      <p className="border-b border-[#2f3336] px-4 py-3 text-[15px] text-[#71767b]">{p.name}さんのポストを引用しています</p>
+      {quotesOfPost(p).map((q, k) => {
+        const id = `${p.postId}-q${k}`;
+        const likes = 15 + k * 9;
+        return (
+          <div key={id} className="border-b border-[#2f3336]">
+            <SimplePost
+              name={q.name}
+              handle={q.handle}
+              icon={q.icon}
+              text={q.text}
+              time="いま"
+              likes={likes}
+              postId={id}
+              onProfile={() => openProfile(q.handle)}
+              onOpen={() => openDetail({ postId: id, name: q.name, handle: q.handle, icon: q.icon, text: q.text, time: "いま", counts: simpleCounts(likes, id), topic: p.topic })}
+            />
+            <div className="mx-4 mb-3 rounded-xl border border-[#2f3336] px-3 py-2 text-[14px] leading-5">
+              <p className="font-bold text-[#e7e9ea]">{p.name} <span className="font-normal text-[#71767b]">{p.handle}</span></p>
+              <p className="whitespace-pre-wrap text-[#e7e9ea]">{p.text}</p>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
 
   const likesOf = (i: number) => Math.round(likeCount(turns[i], i) * growth(i)); // その発言のいま見えているいいね数
   // ===== 通知（自分 = プレイヤー1 への反応。新しい順） =====
@@ -833,6 +1065,7 @@ export default function BattlePage() {
 
   return (
     <InteractionsContext.Provider value={interactions}>
+    <PostMenuContext.Provider value={openMenu}>
       {/* スマホ：真ん中の列だけ（下にナビゲーション）。パソコン（md 以上）：左にナビ、真ん中にタイムライン、右（lg 以上）にトレンド */}
       <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
         <ThemeStyle />
@@ -884,7 +1117,19 @@ export default function BattlePage() {
                 {/* 戻る：投稿の詳細 → スレッド → ホーム、会話 → メッセージ */}
                 <button
                   onClick={() =>
-                    go(view.name === "post" ? { name: "thread" } : view.name === "dm" ? { name: "messages" } : view.name === "search" ? { name: "explore" } : { name: "home" })
+                    go(
+                      view.name === "post"
+                        ? { name: "thread" }
+                        : view.name === "quotes"
+                          ? { name: "detail", post: view.post }
+                          : view.name === "detail"
+                            ? (view.from ?? { name: "home" })
+                          : view.name === "dm"
+                            ? { name: "messages" }
+                            : view.name === "search"
+                              ? { name: "explore" }
+                              : { name: "home" },
+                    )
                   }
                   className="text-xl"
                   aria-label="戻る"
@@ -905,7 +1150,7 @@ export default function BattlePage() {
                     <p className="text-[13px] text-[#71767b]">{postCount(view.who).toLocaleString()}件のポスト</p>
                   </div>
                 ) : (
-                  <p className="text-[20px] font-bold">{view.name === "dm" ? "メッセージ" : "ポスト"}</p>
+                  <p className="text-[20px] font-bold">{view.name === "dm" ? "メッセージ" : view.name === "quotes" ? "引用" : "ポスト"}</p>
                 )}
               </div>
             )}
@@ -915,6 +1160,9 @@ export default function BattlePage() {
             {view.name === "home" && home}
             {view.name === "thread" && thread}
             {view.name === "post" && postDetail(view.index)}
+            {view.name === "pastThread" && pastThread(view.index)}
+            {view.name === "detail" && detailPage(view.post)}
+            {view.name === "quotes" && quotesPage(view.post)}
             {view.name === "explore" && <ExplorePanel players={players} battlePosts={turns.length} onTrend={openSearch} onProfile={openProfile} />}
             {view.name === "search" && <SearchPanel key={view.query} {...searchView(view.query)} />}
             {view.name === "notifications" && <NotificationsPanel items={notifications} />}
@@ -984,6 +1232,25 @@ export default function BattlePage() {
           onMoreUsers={() => go({ name: "explore" })}
         />
       </div>
+    {menuMeta && (
+      <PostMenuSheet
+        bookmarked={bookmarkedIds.includes(menuMeta.postId)}
+        reported={reportedIds.includes(menuMeta.postId)}
+        onBookmark={() => {
+          const id = menuMeta.postId;
+          setBookmarkedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [id, ...ids]));
+          setMenuMeta(null);
+        }}
+        onReport={() => setReportedIds((ids) => (ids.includes(menuMeta.postId) ? ids : [menuMeta.postId, ...ids]))}
+        onQuotes={() => {
+          const post = menuMeta;
+          setMenuMeta(null);
+          go({ name: "quotes", post });
+        }}
+        onClose={() => setMenuMeta(null)}
+      />
+    )}
+    </PostMenuContext.Provider>
     </InteractionsContext.Provider>
   );
 }

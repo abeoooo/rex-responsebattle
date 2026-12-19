@@ -4,6 +4,7 @@
 // SimplePost は、観客や審判の返信など「アイコンが絵文字のふつうの投稿」に使う。
 // onProfile を渡すとアイコン・名前からプロフィールを開け、postId を渡すといいね・リポストを自分で押せる。
 // 投稿のデータに iconUrl があればアイコンを画像に、video があれば動画のカードを出す。
+// iconImage に Discord のアイコンの URL を渡すと、それをアイコンに出す（ほかの人の今までのレスバ用）。
 
 "use client";
 
@@ -11,6 +12,7 @@ import type { MouseEvent } from "react";
 
 import PostActions from "@/components/PostActions";
 import UserIcon from "@/components/UserIcon";
+import { PostMenuButton, fillerCounts, simpleCounts } from "@/components/PostMenu";
 import type { AdPost, FillerPost as FillerPostData } from "@/components/timelineFillers";
 
 /** アイコン・名前を押したとき、投稿全体の動きは止めてプロフィールを開く */
@@ -23,8 +25,22 @@ const profileClick = (onProfile?: () => void) =>
     : undefined;
 
 /** 丸いアイコン（押せる）。@ID のアイコン画像があれば画像、なければ絵文字 */
-function EmojiIcon({ icon, handle, onProfile, color = "bg-[#333639]" }: { icon: string; handle?: string; onProfile?: () => void; color?: string }) {
-  return <UserIcon handle={handle} icon={icon} color={color} textClass={color.includes("text-") ? "" : "text-xl"} onClick={profileClick(onProfile)} />;
+function EmojiIcon({
+  icon,
+  handle,
+  onProfile,
+  color = "bg-[#333639]",
+  image,
+}: {
+  icon: string;
+  handle?: string;
+  onProfile?: () => void;
+  color?: string;
+  image?: string;
+}) {
+  return (
+    <UserIcon handle={handle} icon={icon} color={color} textClass={color.includes("text-") ? "" : "text-xl"} imageUrl={image} onClick={profileClick(onProfile)} />
+  );
 }
 
 /** ふつうの投稿 */
@@ -34,16 +50,20 @@ export function FillerPost({
   onProfile,
   postId,
   iconColor,
+  iconImage,
+  onOpen,
 }: {
   post: FillerPostData;
   time: string;
   onProfile?: () => void;
   postId?: string;
   iconColor?: string; // アイコンの背景色など（レスバの2人の赤・青に使う。省略すると灰色）
+  iconImage?: string; // Discord のアイコンの URL
+  onOpen?: () => void; // 押したとき（投稿の詳細を開く）
 }) {
   return (
-    <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
-      <EmojiIcon icon={post.icon} handle={post.handle} onProfile={onProfile} color={iconColor} />
+    <article onClick={onOpen} className={`flex gap-3 border-b border-[#2f3336] px-4 py-3 ${onOpen ? "cursor-pointer active:bg-[#080808]" : ""}`}>
+      <EmojiIcon icon={post.icon} handle={post.handle} onProfile={onProfile} color={iconColor} image={iconImage} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-[15px]">
           <span onClick={profileClick(onProfile)} className="cursor-pointer truncate font-bold text-[#e7e9ea] hover:underline">
@@ -52,11 +72,11 @@ export function FillerPost({
           <span className="truncate text-[#71767b]">
             {post.handle} · {time}
           </span>
-          <span className="ml-auto shrink-0 text-[#71767b]">⋯</span>
+          <PostMenuButton meta={postId ? { postId, name: post.name, handle: post.handle, icon: post.icon, text: post.text, time, counts: fillerCounts(post.likes, postId) } : undefined} />
         </p>
         <p className="mt-0.5 whitespace-pre-wrap text-[15px] leading-snug text-[#e7e9ea]">{post.text}</p>
         {post.video && <VideoCard {...post.video} />}
-        <PostActions replies={Math.round(post.likes / 40)} reposts={Math.round(post.likes / 9)} likes={post.likes} views={post.likes * 23} postId={postId} />
+        <PostActions {...fillerCounts(post.likes, postId ?? "")} postId={postId} />
       </div>
     </article>
   );
@@ -144,6 +164,8 @@ export function SimplePost({
   verified = false,
   onProfile,
   postId,
+  iconImage,
+  onOpen,
 }: {
   name: string;
   handle: string;
@@ -155,10 +177,12 @@ export function SimplePost({
   verified?: boolean;
   onProfile?: () => void; // アイコン・名前を押したとき（プロフィールを開く）
   postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
+  iconImage?: string; // Discord のアイコンの URL
+  onOpen?: () => void; // 押したとき（投稿の詳細を開く）
 }) {
   return (
-    <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
-      <EmojiIcon icon={icon} handle={handle} onProfile={onProfile} />
+    <article onClick={onOpen} className={`flex gap-3 border-b border-[#2f3336] px-4 py-3 ${onOpen ? "cursor-pointer active:bg-[#080808]" : ""}`}>
+      <EmojiIcon icon={icon} handle={handle} onProfile={onProfile} image={iconImage} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-[15px] leading-5">
           <span onClick={profileClick(onProfile)} className="cursor-pointer truncate font-bold text-[#e7e9ea] hover:underline">
@@ -173,7 +197,7 @@ export function SimplePost({
           <span className="truncate text-[#71767b]">
             {handle} · {time}
           </span>
-          <span className="ml-auto shrink-0 text-[#71767b]">⋯</span>
+          <PostMenuButton meta={postId ? { postId, name, handle, icon, text, time, counts: simpleCounts(likes, postId) } : undefined} />
         </p>
         {replyTo && (
           <p className="text-[15px] leading-5 text-[#71767b]">
@@ -181,7 +205,7 @@ export function SimplePost({
           </p>
         )}
         <p className="mt-0.5 text-[15px] leading-5 text-[#e7e9ea]">{text}</p>
-        <PostActions replies={0} reposts={Math.round(likes / 9)} likes={likes} views={likes * 23 + 15} postId={postId} />
+        <PostActions {...simpleCounts(likes, postId ?? "")} postId={postId} />
       </div>
     </article>
   );
