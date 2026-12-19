@@ -5,7 +5,8 @@
 // 必要な環境変数（.env.example を参照）:
 //   DISCORD_CLIENT_ID     … Discord に登録したアプリの ID（公開されてよい値）
 //   DISCORD_CLIENT_SECRET … そのアプリの秘密の鍵（コードやチャットに書かない）
-// 2つとも入っているときだけ、ログインが「有効」になる。
+//   DISCORD_PUBLIC_KEY    … そのアプリの公開鍵（公開されてよい値）。Discord のチャンネルに入口のボタンを出すときに使う
+// ID と秘密の鍵の2つが入っているときだけ、ログインが「有効」になる。
 // 入っていなければログインなしで動くので、画面の開発（npm run dev）は今まで通りできる。
 
 import { readCookie, verifySession, type SessionUser } from "@/lib/authRules";
@@ -23,6 +24,11 @@ export function getAuthConfig(): AuthConfig | null {
   const clientSecret = process.env.DISCORD_CLIENT_SECRET;
   if (!clientId || !clientSecret) return null;
   return { clientId, clientSecret };
+}
+
+/** Discord から届く知らせを確かめるための公開鍵。入っていなければ null（＝Discord のボタンの入口は使わない） */
+export function getDiscordPublicKey(): string | null {
+  return process.env.DISCORD_PUBLIC_KEY || null;
 }
 
 /** リクエストを送ってきた人が、ログイン中なら、その人の情報を返す。ログインしていなければ null */

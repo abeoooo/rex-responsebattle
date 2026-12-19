@@ -101,37 +101,80 @@ function importKey(secret: string, purpose: string): Promise<CryptoKey> {
   ]);
 }
 
-const SESSION_PURPOSE = "rex-session-v1";
-
-/** セッションの文字列を作る。「中身.署名」の形 */
-export async function signSession(user: SessionUser, secret: string, nowMs: number = Date.now()): Promise<string> {
-  const payload = toBase64Url(encoder.encode(JSON.stringify({ user, exp: nowMs + SESSION_MAX_AGE_SEC * 1000 })));
-  const key = await importKey(secret, SESSION_PURPOSE);
+/** 中身（JSON にできるもの）に署名を付けて、「中身.署名」の形の文字列にする */
+async function signPayload(data: unknown, secret: string, purpose: string): Promise<string> {
+  const payload = toBase64Url(encoder.encode(JSON.stringify(data)));
+  const key = await importKey(secret, purpose);
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(payload)));
   return `${payload}.${toBase64Url(signature)}`;
 }
 
-/** セッションの文字列を確かめて、ログインした人の情報を返す。署名が合わない・期限切れなら null */
-export async function verifySession(token: string | null, secret: string, nowMs: number = Date.now()): Promise<SessionUser | null> {
+/** 「中身.署名」の文字列を確かめて、中身を返す。署名が合わない・形がおかしいときは null */
+async function verifyPayload(token: string | null, secret: string, purpose: string): Promise<Record<string, unknown> | null> {
   if (!token) return null;
   const [payload, signature, ...rest] = token.split(".");
   if (!payload || !signature || rest.length > 0) return null;
 
   const signatureBytes = fromBase64Url(signature);
   if (!signatureBytes) return null;
-  const key = await importKey(secret, SESSION_PURPOSE);
+  const key = await importKey(secret, purpose);
   const valid = await crypto.subtle.verify("HMAC", key, signatureBytes, encoder.encode(payload));
   if (!valid) return null;
 
   const payloadBytes = fromBase64Url(payload);
   if (!payloadBytes) return null;
   try {
-    const data = JSON.parse(decoder.decode(payloadBytes)) as { user?: SessionUser; exp?: number };
-    if (typeof data.exp !== "number" || data.exp < nowMs) return null;
-    const user = data.user;
-    if (!user || typeof user.id !== "string" || typeof user.name !== "string" || typeof user.iconUrl !== "string") return null;
-    return { id: user.id, name: user.name, iconUrl: user.iconUrl };
+    const data: unknown = JSON.parse(decoder.decode(payloadBytes));
+    return typeof data === "object" && data !== null ? (data as Record<string, unknown>) : null;
   } catch {
     return null;
   }
+}
+
+const SESSION_PURPOSE = "rex-session-v1";
+
+/** セッションの文字列を作る。「中身.署名」の形 */
+export function signSession(user: SessionUser, secret: string, nowMs: number = Date.now()): Promise<string> {
+  return signPayload({ user, exp: nowMs + SESSION_MAX_AGE_SEC * 1000 }, secret, SESSION_PURPOSE);
+}
+
+/** セッションの文字列を確かめて、ログインした人の情報を返す。署名が合わない・期限切れなら null */
+export async function verifySession(token: string | null, secret: string, nowMs: number = Date.now()): Promise<SessionUser | null> {
+  const data = await verifyPayload(token, secret, SESSION_PURPOSE);
+  if (!data || typeof data.exp !== "number" || data.exp < nowMs) return null;
+  const user = data.user as Partial<SessionUser> | undefined;
+  if (!user || typeof user.id !== "string" || typeof user.name !== "string" || typeof user.iconUrl !== "string") return null;
+  return { id: user.id, name: user.name, iconUrl: user.iconUrl };
+}
+
+// ===== 入場チケット（Discord のボタンを押した人に渡す、1回ぶんの入口） =====
+//
+// Discord のチャンネルで「診断を始める」ボタンを押すと、その人専用のリンクが届く。
+// そのリンクに入っているのが「チケット」。開くとログイン済みになり、部屋の入口へ進む。
+// ボタンを押した時点で Discord が「誰が押したか」を教えてくれるので、パスワードの入力が要らない。
+
+/** チケットの有効期限（10分）。ボタンを押してから、リンクを開くまでの時間 */
+export const TICKET_MAX_AGE_SEC = 60 * 10;
+
+const TICKET_PURPOSE = "rex-ticket-v1";
+const ICON_PREFIX = `${DISCORD_CDN}/`;
+
+/** チケットを作る。Discord のリンクは長さに上限（512文字）があるので、中身を短い名前で詰めている */
+export function signTicket(user: SessionUser, roomCode: string, secret: string, nowMs: number = Date.now()): Promise<string> {
+  // アイコンの URL は、先頭の決まった部分を外して短くする（確かめるときに付け直す）
+  const icon = user.iconUrl.startsWith(ICON_PREFIX) ? user.iconUrl.slice(ICON_PREFIX.length) : "";
+  return signPayload({ i: user.id, n: user.name, a: icon, r: roomCode, e: nowMs + TICKET_MAX_AGE_SEC * 1000 }, secret, TICKET_PURPOSE);
+}
+
+/** チケットを確かめて、「誰が・どの部屋に」を返す。署名が合わない・期限切れなら null */
+export async function verifyTicket(
+  token: string | null,
+  secret: string,
+  nowMs: number = Date.now(),
+): Promise<{ user: SessionUser; roomCode: string } | null> {
+  const data = await verifyPayload(token, secret, TICKET_PURPOSE);
+  if (!data || typeof data.e !== "number" || data.e < nowMs) return null;
+  const { i: id, n: name, a: icon, r: roomCode } = data;
+  if (typeof id !== "string" || typeof name !== "string" || typeof icon !== "string" || typeof roomCode !== "string") return null;
+  return { user: { id, name, iconUrl: icon ? `${ICON_PREFIX}${icon}` : discordIconUrl(id, null) }, roomCode };
 }

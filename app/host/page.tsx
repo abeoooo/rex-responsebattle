@@ -1,6 +1,7 @@
 // このファイルは何をするか：
 // PC の待機画面（/host）。会場のスクリーンに映す画面。
-// 1. 開くと部屋ができて、スマホ用の入口（QR コード）が出る
+// 1. 開くと部屋ができて、スマホ用の入口（QR コード）が出る。
+//    Discord で「/タイプ診断 コード:部屋コード」を打つと、QR がそのチャンネルを開くものに切り替わる
 // 2. スマホで診断を終えた人の結果（タイプ）が、右側に順に並ぶ（2秒ごとに更新、最大4人）。
 //    Discord でログインして参加した人は、Discord の名前とアイコンで表示する
 // 3. 開始ボタンを押すと、バトル画面（/battle）へ進む
@@ -73,13 +74,20 @@ export default function HostPage() {
     openRoom(false);
   }, []);
 
-  // 参加用の URL が決まったら、QR コードを描く
+  // QR コードにする URL。
+  // Discord のチャンネルに入口のボタンを出したあとは、そのチャンネルを開く URL にする
+  // （スマホで読むと Discord のアプリが開き、ボタンを押すだけで、名前とアイコン付きで参加できる）。
+  // 出す前は、このサイトの入口（/join）の URL。
+  const inviteUrl = room?.inviteUrl ?? null;
+  const qrUrl = inviteUrl ?? joinUrl;
+
+  // QR コードにする URL が決まったら（変わったら）、QR コードを描く
   useEffect(() => {
-    if (!joinUrl || !qrCanvas.current) return;
-    QRCode.toCanvas(qrCanvas.current, joinUrl, { width: QR_SIZE_PX, margin: 2 }).catch(() => {
+    if (!qrUrl || !qrCanvas.current) return;
+    QRCode.toCanvas(qrCanvas.current, qrUrl, { width: QR_SIZE_PX, margin: 2 }).catch(() => {
       setError("QR コードを作れませんでした。下の URL をスマホで開いてください。");
     });
-  }, [joinUrl]);
+  }, [qrUrl]);
 
   // 待機中は、2秒ごとに参加者の一覧を取り直す
   const code = room?.code;
@@ -132,7 +140,7 @@ export default function HostPage() {
       <div className="grid flex-1 grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         {/* 左：スマホ用の入口 */}
         <section className="flex flex-col items-center justify-center gap-5 rounded-3xl border border-zinc-800 bg-zinc-900 p-8 text-center">
-          <p className="text-xl font-bold">スマホで読み取って診断しよう</p>
+          <p className="text-xl font-bold">{inviteUrl ? "スマホで読み取って、Discord のボタンを押そう" : "スマホで読み取って診断しよう"}</p>
           {/* QR コード。黒い画面の上でも読めるように、白い枠の中に描く */}
           <div className="rounded-2xl bg-white p-2">
             <canvas ref={qrCanvas} width={QR_SIZE_PX} height={QR_SIZE_PX} aria-label="参加用の QR コード" />
@@ -141,7 +149,11 @@ export default function HostPage() {
             <p className="text-sm text-zinc-500">部屋コード</p>
             <p className="font-mono text-6xl font-black tracking-[0.2em]">{room?.code ?? "····"}</p>
           </div>
-          <p className="font-mono text-sm break-all text-zinc-400">{joinUrl}</p>
+          {inviteUrl ? (
+            <p className="text-sm text-zinc-400">Discord のチャンネルが開きます</p>
+          ) : (
+            <p className="font-mono text-sm break-all text-zinc-400">{joinUrl}</p>
+          )}
         </section>
 
         {/* 右：参加者の一覧（空いている席は点線で表示） */}

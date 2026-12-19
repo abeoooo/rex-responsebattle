@@ -13,3 +13,4 @@ USE_MOCK=true
 # Discord ログインを試すときだけ、下の2行の # を外して値を書く（手順は docs/discord-login.md）
 # DISCORD_CLIENT_ID=123456789012345678
 # DISCORD_CLIENT_SECRET=xxxxxxxx
+# DISCORD_PUBLIC_KEY=xxxxxxxx
