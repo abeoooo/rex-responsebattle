@@ -18,9 +18,9 @@ const assertClose = (actual: number, expected: number) =>
 
 // ===== 攻撃側の倍率 =====
 
-test("攻撃倍率：ステータスが全部1なら 0.6、全部10なら 1.5", () => {
-  assertClose(attackMultiplier(makeAvatar({ logic: 1, provoke: 1, humor: 1 })), 0.6);
-  assertClose(attackMultiplier(makeAvatar({ logic: 10, provoke: 10, humor: 10 })), 1.5);
+test("攻撃倍率：ステータスが全部1なら 0.9、全部10なら 1.1", () => {
+  assertClose(attackMultiplier(makeAvatar({ logic: 1, provoke: 1, humor: 1 })), 0.9);
+  assertClose(attackMultiplier(makeAvatar({ logic: 10, provoke: 10, humor: 10 })), 1.1);
 });
 
 test("攻撃倍率：メンタルは攻撃力に影響しない", () => {
@@ -29,9 +29,9 @@ test("攻撃倍率：メンタルは攻撃力に影響しない", () => {
 
 // ===== 防御側のメンタル係数 =====
 
-test("メンタル係数：メンタル1なら 0.6、10なら 1.5", () => {
-  assertClose(mentalFactor(makeAvatar({ mental: 1 })), 0.6);
-  assertClose(mentalFactor(makeAvatar({ mental: 10 })), 1.5);
+test("メンタル係数：メンタル1なら 0.9、10なら 1.1", () => {
+  assertClose(mentalFactor(makeAvatar({ mental: 1 })), 0.9);
+  assertClose(mentalFactor(makeAvatar({ mental: 10 })), 1.1);
 });
 
 // ===== ダメージ計算 =====
@@ -162,4 +162,17 @@ test("言い返す相手：自分自身・範囲外・数字でないときは�
 test("言い返す相手：1対1のときは、AI が何を書いても相手", () => {
   assert.equal(pickTarget(0, 0, null, 2), 1);
   assert.equal(pickTarget(undefined, 1, 0, 2), 0);
+});
+
+test("ダメージ：ステータスが全部1の分身でも、審判の点数で上回れば、全部9の分身に勝てる（バランスの確認）", () => {
+  const weak = makeAvatar({ logic: 1, provoke: 1, mental: 1, humor: 1 });
+  const strong = makeAvatar({ logic: 9, provoke: 9, mental: 9, humor: 9 });
+  // 弱い分身（0）がうまく言い返して 8 点ずつ、強い分身（1）は 5 点ずつ
+  const turns = Array.from({ length: 20 }, (_, i) => {
+    const speaker = (i % 2) as 0 | 1;
+    const score = speaker === 0 ? 8 : 5;
+    const [attacker, defender] = speaker === 0 ? [weak, strong] : [strong, weak];
+    return { ...makeTurn(speaker, 0), damage: calcDamage({ logic: score, counter: score, fun: score }, attacker, defender) };
+  });
+  assert.equal(decideWinner(turns), 0);
 });

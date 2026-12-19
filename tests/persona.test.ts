@@ -15,6 +15,7 @@ import {
   cleanPersonaText,
   iconUrlForVision,
   parsePersona,
+  personaForBattle,
   personaToText,
   toGuildNames,
 } from "../lib/persona.ts";
@@ -135,4 +136,13 @@ test("レスバの AI へのルール：本人らしさは参考で、読み上�
     assert.match(prompt, /そのまま読み上げない/);
     assert.match(prompt, /性格の土台は、あくまで「口調」と「ステータス」/); // 診断の結果のほうを優先する
   }
+});
+
+test("レスバの AI に渡す人物メモ：「話し方」の部分は外し、人柄と興味だけ残す（IT・ゲームの用語がうつらないように）", () => {
+  assert.equal(personaForBattle("人柄：凝り性 ／ 興味：対戦ゲーム・Web開発 ／ 話し方：たとえ話にゲームの用語が混ざる"), "人柄：凝り性 ／ 興味：対戦ゲーム・Web開発");
+  assert.equal(personaForBattle("話し方：早口"), null);
+  assert.equal(personaForBattle(undefined), null);
+  const prompt = buildUserPrompt([{ ...makeAvatar(), persona: "人柄：凝り性 ／ 話し方：ゲームの用語が混ざる" }, makeAvatar()], "お題");
+  assert.match(prompt, /本人らしさ: 人柄：凝り性\n/);
+  assert.equal(prompt.includes("ゲームの用語が混ざる"), false);
 });

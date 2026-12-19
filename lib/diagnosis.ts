@@ -123,7 +123,8 @@ export const AGGRESSION_DESCRIPTIONS: Record<Aggression, string> = {
 export const RESILIENCE_DESCRIPTIONS: Record<Resilience, string> = {
   鉄メンタル: "劣勢でも引かず、最後まで粘る",
   普通: "ある程度は持ちこたえる",
-  繊細: "痛いところを突かれると動揺して、話題を変えたり撤退したりする",
+  // 「撤退する」と書くと、AI が逃げて終わる人に書いてしまうので、言い返すのはやめないことにする
+  繊細: "痛いところを突かれると動揺して語気が乱れるが、言い返すのはやめない（別の角度から返す）",
 };
 
 // ===== 採点 =====
