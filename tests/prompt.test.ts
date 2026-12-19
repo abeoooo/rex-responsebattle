@@ -100,7 +100,21 @@ test("指示文：全員の目的が「相手を論破すること」になっ�
     assert.match(prompt, /各分身の目的は、相手を論破すること/);
     assert.match(prompt, /どの返しも、相手を詰めるために言う/);
     assert.match(prompt, /矛盾を突く/);
+    assert.match(prompt, /相手が実際に言った発言からだけ取る/);
     assert.match(prompt, /本当に詰めたときだけ/);
     assert.match(prompt, /負けを認めずに論破し返そうとする/);
+  }
+});
+
+test("指示文：話がずれないように、先に各自の主張（stances）を書かせ、持ち主の入れ替え・言っていないことへの返しを禁じる（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
+    assert.match(prompt, /stances に各 speaker の主張を1文ずつ書く/);
+    assert.match(prompt, /speaker 0 本人のこと/);
+    assert.match(prompt, /言ったことにして返さない/);
+    assert.match(prompt, /台詞に出さない/);
+  }
+  for (const count of [2, 3]) {
+    const avatars = Array.from({ length: count }, () => makeAvatar());
+    assert.match(buildUserPrompt(avatars, "お題"), /"stances": \[/);
   }
 });
