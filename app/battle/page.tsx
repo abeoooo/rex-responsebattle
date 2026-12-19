@@ -48,6 +48,7 @@ import {
 } from "@/components/timelineFillers";
 import { useGame } from "@/context/GameContext";
 import { ROUNDS } from "@/lib/prompt";
+import ThemeStyle from "@/components/ThemeStyle";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const TURN_INTERVAL_MS = 2500; // 次の発言を出すまでの時間
@@ -138,7 +139,8 @@ const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
 // 読み込み中・エラーのときの黒背景（いつもの Screen に入れる）
 function DarkScreen({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-dvh bg-black text-[#e7e9ea]">
+    <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea]">
+      <ThemeStyle />
       <Screen>{children}</Screen>
     </div>
   );
@@ -148,6 +150,21 @@ export default function BattlePage() {
   const router = useRouter();
   const { avatars, battle, loaded, setBattle } = useGame();
   const [error, setError] = useState<string | null>(null);
+  // 過去にレスバをしたアカウント（タイムラインに流す）。取れなくても画面は普通に出す
+  const [pastAccounts, setPastAccounts] = useState<{ name: string; type: string; discordName: string | null }[]>([]);
+  useEffect(() => {
+    fetch("/api/rooms/past")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((list) => setPastAccounts(Array.isArray(list) ? list : []))
+      .catch(() => setPastAccounts([]));
+  }, []);
+  const pastPosts = pastAccounts.map((p, i) => ({
+    name: p.discordName ?? p.name,
+    handle: `@past_${i}`,
+    icon: p.name.slice(0, 1),
+    text: `${p.type}の分身で、レスバに参加しました。`,
+    likes: 0,
+  }));
   const [shown, setShown] = useState(0); // 表示済みの発言数
   const [view, setView] = useState<View>({ name: "home" }); // いま表示している画面
   const [homeTab, setHomeTab] = useState<HomeTab>("recommend"); // ホームのタブ
@@ -504,6 +521,9 @@ export default function BattlePage() {
         {adPost(7)}
         {adPost(8)}
         {adPost(9)}
+        {pastPosts.map((p, i) => (
+          <FillerPost key={`past-${i}`} post={p} time="過去" postId={`past-${i}`} />
+        ))}
       </>
     ) : (
       // フォロー中：レスバの2人と審判の投稿だけ
@@ -742,7 +762,8 @@ export default function BattlePage() {
   return (
     <InteractionsContext.Provider value={interactions}>
       {/* スマホ：真ん中の列だけ（下にナビゲーション）。パソコン（md 以上）：左にナビ、真ん中にタイムライン、右（lg 以上）にトレンド */}
-      <div className="min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
+      <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" style={{ fontFamily: SNS_FONT }}>
+        <ThemeStyle />
         <LeftSidebar
           className="hidden md:flex"
           items={NAV.map((n) => ({

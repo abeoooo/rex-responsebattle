@@ -112,6 +112,24 @@ export async function getRoom(code: string): Promise<Room | null> {
   return { code: room.code, status: room.status, maxPlayers: MAX_PLAYERS, participants };
 }
 
+/** バトルが始まった部屋に参加した人（新しい順）。タイムラインに「過去のレスバ」として出すのに使う */
+export type PastParticipant = { avatar: Avatar; discordName: string | null };
+
+export async function listPastParticipants(limit: number): Promise<PastParticipant[]> {
+  const db = await getDb();
+  const { results } = await db
+    .prepare(
+      `SELECT p.avatar, p.user FROM participants p JOIN rooms r ON r.code = p.room_code
+       WHERE r.status = 'started' ORDER BY p.joined_at DESC LIMIT ?`,
+    )
+    .bind(limit)
+    .all<{ avatar: string; user: string | null }>();
+  return results.map((row) => ({
+    avatar: JSON.parse(row.avatar) as Avatar,
+    discordName: row.user ? (JSON.parse(row.user) as RoomUser).name : null,
+  }));
+}
+
 /** いま受付中の、いちばん新しい部屋のコード。なければ null（Discord の、いつでも使えるボタンが押されたときの行き先） */
 export async function findLatestWaitingRoomCode(): Promise<string | null> {
   const db = await getDb();

@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import Button from "@/components/Button";
 import Screen from "@/components/Screen";
 import UserIcon from "@/components/UserIcon";
+import ThemeStyle from "@/components/ThemeStyle";
 import { useGame } from "@/context/GameContext";
 import { MAX_HP, hpTimeline } from "@/lib/battle";
 import type { PlayerIndex, Turn } from "@/types";
@@ -59,7 +60,8 @@ export default function WinnerPage() {
   };
 
   return (
-    <div className="min-h-dvh bg-black text-white">
+    <div className="theme-auto min-h-dvh bg-black text-white">
+      <ThemeStyle />
       <Screen>
         <p className="border-b border-zinc-800 pb-3 text-lg font-black">🏆 決着</p>
 
