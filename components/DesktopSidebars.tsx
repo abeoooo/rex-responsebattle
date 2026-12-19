@@ -9,6 +9,9 @@
 import FollowButton from "@/components/FollowButton";
 import UserIcon from "@/components/UserIcon";
 import type { Trend } from "@/components/timelineFillers";
+import { useState } from "react";
+import { tl, useLang } from "@/lib/settings";
+import { TrendMenuButton } from "@/components/TrendMenu";
 
 export type SideNavItem = {
   key: string;
@@ -34,6 +37,7 @@ export function LeftSidebar({
   onResult: () => void;
   className?: string;
 }) {
+  const lang = useLang();
   return (
     <aside className={`sticky top-0 h-dvh w-[88px] shrink-0 flex-col justify-between bg-black px-2 py-2 xl:w-[275px] ${className}`}>
       <div className="flex flex-col items-center xl:items-stretch">
@@ -68,7 +72,7 @@ export function LeftSidebar({
             finished ? "hover:bg-[#1a8cd8]" : "cursor-default"
           }`}
         >
-          <span className="hidden xl:inline">{finished ? "結果を見る" : "ポストする"}</span>
+          <span className="hidden xl:inline">{finished ? tl(lang, "結果を見る") : tl(lang, "ポストする")}</span>
           <span className="text-2xl xl:hidden">{finished ? "🏆" : "+"}</span>
         </button>
       </div>
@@ -103,37 +107,45 @@ export function RightSidebar({
   onMoreUsers: () => void;
   className?: string;
 }) {
+  const lang = useLang();
+  const [query, setQuery] = useState(""); // 検索欄の文字（打てるだけ。検索はしない）
   return (
     <aside className={`sticky top-0 h-dvh w-[350px] shrink-0 flex-col gap-4 overflow-y-auto px-6 py-2 ${className}`}>
-      {/* 検索ボックス（飾り） */}
+      {/* 検索ボックス（文字は打てるが、検索はしない） */}
       <div className="flex items-center gap-3 rounded-full border border-[#2f3336] bg-black px-4 py-2.5 text-[15px] text-[#71767b]">
-        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2}>
+        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2}>
           <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" />
         </svg>
-        検索
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={tl(lang, "検索")}
+          className="min-w-0 flex-1 bg-transparent text-[#e7e9ea] outline-none placeholder:text-[#71767b]"
+        />
       </div>
 
       {/* いま話題のトレンド */}
       <section className="overflow-hidden rounded-2xl border border-[#2f3336]">
-        <p className="px-4 pb-1 pt-3 text-[20px] font-extrabold">いまどうしてる？</p>
+        <p className="px-4 pb-1 pt-3 text-[20px] font-extrabold">{tl(lang, "いまどうしてる？")}</p>
         {trends.map((t, i) => (
-          <button key={`${i}-${t.name}`} onClick={() => onTrend(t)} className="flex w-full items-start justify-between px-4 py-3 text-left hover:bg-[#080808]">
-            <span className="min-w-0 leading-5">
-              <span className="block text-[13px] text-[#71767b]">{t.category}</span>
+          <div key={`${i}-${t.name}`} className="flex items-start gap-2 px-4 py-3 hover:bg-[#080808]">
+            <button onClick={() => onTrend(t)} className="min-w-0 flex-1 text-left">
+              <span className="block text-[13px] text-[#71767b]">{tl(lang, t.category)}</span>
               <span className="block truncate text-[15px] font-bold">{t.name}</span>
               <span className="block text-[13px] text-[#71767b]">{t.posts}</span>
-            </span>
-            <span className="text-[#71767b]">⋯</span>
-          </button>
+            </button>
+            <TrendMenuButton trend={t} />
+          </div>
         ))}
         <button onClick={onMoreTrends} className="w-full px-4 py-3 text-left text-[15px] text-[#1d9bf0] hover:bg-[#080808]">
-          さらに表示
+          {tl(lang, "さらに表示")}
         </button>
       </section>
 
       {/* おすすめユーザー */}
       <section className="overflow-hidden rounded-2xl border border-[#2f3336]">
-        <p className="px-4 pb-1 pt-3 text-[20px] font-extrabold">おすすめユーザー</p>
+        <p className="px-4 pb-1 pt-3 text-[20px] font-extrabold">{tl(lang, "おすすめユーザー")}</p>
         {users.map((u) => (
           <div key={u.handle} onClick={u.onClick} className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-[#080808]">
             <UserIcon handle={u.handle} icon={u.icon} color={u.color} />
@@ -145,11 +157,11 @@ export function RightSidebar({
           </div>
         ))}
         <button onClick={onMoreUsers} className="w-full px-4 py-3 text-left text-[15px] text-[#1d9bf0] hover:bg-[#080808]">
-          さらに表示
+          {tl(lang, "さらに表示")}
         </button>
       </section>
 
-      <p className="px-4 pb-4 text-[13px] leading-5 text-[#71767b]">利用規約　プライバシーポリシー　Cookieのポリシー　© 2026 レスバ</p>
+      <p className="px-4 pb-4 text-[13px] leading-5 text-[#71767b]">{tl(lang, "利用規約　プライバシーポリシー　Cookieのポリシー　© 2026 レスバ")}</p>
     </aside>
   );
 }

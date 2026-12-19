@@ -147,8 +147,8 @@ export function PostMenuSheet({
 }) {
   const item = "flex w-full items-center gap-3 px-5 py-4 text-left text-[16px] text-[#e7e9ea] active:bg-[#181818]";
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/50" onClick={onClose}>
-      <div className="mx-auto w-full max-w-[600px] rounded-t-2xl bg-[#16181c] pb-6 pt-2" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex flex-col justify-end bg-[#000]/50" onClick={onClose}>
+      <div className="menu-auto mx-auto w-full max-w-[600px] rounded-t-2xl bg-[#16181c] pb-6 pt-2" onClick={(e) => e.stopPropagation()}>
         <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[#536471]" />
         <button type="button" onClick={onBookmark} className={item}>
           <span>{bookmarked ? "🔖" : "📑"}</span>

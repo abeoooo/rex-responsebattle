@@ -8,6 +8,7 @@
 
 import { useState, type ReactNode } from "react";
 import FollowButton from "@/components/FollowButton";
+import { tl, useLang } from "@/lib/settings";
 import { useInteractions } from "@/components/PostInteractions";
 import RollingNumber from "@/components/RollingNumber";
 import UserIcon from "@/components/UserIcon";
@@ -42,14 +43,20 @@ export default function ProfilePanel({
   posts,
   reposts,
   likes,
+  onSaveProfile,
 }: {
   user: ProfileUser;
   posts: ReactNode[]; // 「ポスト」タブの投稿（新しい順）
   reposts: ReactNode[]; // 「リポスト」タブの投稿
   likes: ReactNode[]; // 「いいね」タブの投稿
+  onSaveProfile?: (bio: string) => void; // 自己紹介の保存。自分のプロフィールだけ渡す（名前は変えられない）
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("ポスト");
+  // 自己紹介の編集の中（開いているときだけ使う）
+  const [editing, setEditing] = useState(false);
+  const [draftBio, setDraftBio] = useState("");
   const ctx = useInteractions();
+  const lang = useLang();
   const followers = user.followers + (ctx?.following(user.handle) ? 1 : 0); // 自分がフォローしたら1人増える
   const list = { ポスト: posts, リポスト: reposts, いいね: likes }[tab].filter(Boolean);
 
@@ -61,7 +68,16 @@ export default function ProfilePanel({
         <UserIcon handle={user.handle} icon={user.icon} color={user.color} size={80} textClass="text-3xl" className="-mt-10 border-4 border-black" />
         <div className="mt-3">
           {user.isMe ? (
-            <span className="rounded-full border border-[#536471] px-4 py-1.5 text-[15px] font-bold">プロフィールを編集</span>
+            <button
+              type="button"
+              onClick={() => {
+                setDraftBio(user.bio);
+                setEditing(true);
+              }}
+              className="rounded-full border border-[#536471] px-4 py-1.5 text-[15px] font-bold active:bg-[#181818]"
+            >
+              プロフィールを編集
+            </button>
           ) : (
             <FollowButton handle={user.handle} />
           )}
@@ -70,9 +86,43 @@ export default function ProfilePanel({
 
       {/* 名前・自己紹介 */}
       <div className="px-4 pb-3 pt-2">
-        <p className="text-[20px] font-extrabold leading-6">{user.name}</p>
-        <p className="text-[15px] text-[#71767b]">{user.handle}</p>
-        <p className="mt-3 whitespace-pre-wrap text-[15px] leading-5">{user.bio}</p>
+        {editing ? (
+          <form
+            className="flex flex-col gap-3 rounded-2xl border border-[#2f3336] p-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSaveProfile?.(draftBio);
+              setEditing(false);
+            }}
+          >
+            <p className="text-[20px] font-extrabold leading-6">{user.name}</p>
+            <p className="-mt-2 text-[15px] text-[#71767b]">{user.handle}</p>
+            <label className="flex flex-col gap-1 text-[13px] text-[#71767b]">
+              自己紹介
+              <textarea
+                value={draftBio}
+                maxLength={160}
+                rows={4}
+                onChange={(e) => setDraftBio(e.target.value)}
+                className="rounded-md border border-[#2f3336] bg-transparent px-3 py-2 text-[16px] leading-5 text-[#e7e9ea] outline-none focus:border-[#1d9bf0]"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditing(false)} className="rounded-full border border-[#536471] px-4 py-1.5 text-[15px] font-bold active:bg-[#181818]">
+                キャンセル
+              </button>
+              <button type="submit" className="rounded-full bg-[#eff3f4] px-4 py-1.5 text-[15px] font-bold text-[#0f1419]">
+                保存
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <p className="text-[20px] font-extrabold leading-6">{user.name}</p>
+            <p className="text-[15px] text-[#71767b]">{user.handle}</p>
+            <p className="mt-3 whitespace-pre-wrap text-[15px] leading-5">{user.bio}</p>
+          </>
+        )}
 
         {user.tags && user.tags.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -106,13 +156,13 @@ export default function ProfilePanel({
         </p>
         <p className="mt-2 flex gap-4 text-[15px] text-[#71767b]">
           <span>
-            <span className="font-bold text-[#e7e9ea]">{user.following.toLocaleString()}</span> フォロー中
+            <span className="font-bold text-[#e7e9ea]">{user.following.toLocaleString()}</span> {tl(lang, "フォロー中")}
           </span>
           <span>
             <span className="font-bold text-[#e7e9ea]">
               <RollingNumber value={followers} format={(n) => n.toLocaleString()} />
             </span>{" "}
-            フォロワー
+            {tl(lang, "フォロワー")}
           </span>
         </p>
       </div>
@@ -122,7 +172,7 @@ export default function ProfilePanel({
         {TABS.map((t) => (
           <button key={t} onClick={() => setTab(t)} className="flex justify-center py-4 active:bg-[#181818]">
             <span className={`relative ${tab === t ? "font-bold text-[#e7e9ea]" : "text-[#71767b]"}`}>
-              {t}
+              {tl(lang, t)}
               {tab === t && <span className="absolute -bottom-4 left-0 h-1 w-full rounded-full bg-[#1d9bf0]" />}
             </span>
           </button>
@@ -133,8 +183,8 @@ export default function ProfilePanel({
         list
       ) : (
         <div className="px-8 py-10">
-          <p className="text-[31px] font-extrabold leading-9">{EMPTY[tab][0]}</p>
-          <p className="mt-2 text-[15px] text-[#71767b]">{EMPTY[tab][1]}</p>
+          <p className="text-[31px] font-extrabold leading-9">{tl(lang, EMPTY[tab][0])}</p>
+          <p className="mt-2 text-[15px] text-[#71767b]">{tl(lang, EMPTY[tab][1])}</p>
         </div>
       )}
     </>
