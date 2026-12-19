@@ -740,9 +740,6 @@ export default function BattlePage() {
         {fillerPost(22)}
         {fillerPost(23)}
         {adPost(6)}
-        {adPost(7)}
-        {adPost(8)}
-        {adPost(9)}
       </>
     ) : (
       // フォロー中：レスバに出た人と審判の投稿だけ
