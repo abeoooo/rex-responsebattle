@@ -9,10 +9,13 @@ import {
   discordIconUrl,
   readCookie,
   safeNextPath,
+  OAUTH_STATE_MAX_AGE_SEC,
   TICKET_MAX_AGE_SEC,
+  signOAuthState,
   signSession,
   signTicket,
   toSessionUser,
+  verifyOAuthState,
   verifySession,
   verifyTicket,
   type SessionUser,
@@ -145,4 +148,25 @@ test("チケット：名前が長くても、リンクが Discord の上限（51
   const ticket = await signTicket(user, "K7QM", SECRET);
   const url = `https://rex-responsebattle.shiomizu.workers.dev/api/auth/discord/ticket?t=${ticket}`;
   assert.ok(url.length <= 512, `リンクが長すぎます（${url.length}文字）。Discord のボタンに入りません`);
+});
+
+// ===== ログインの合言葉（state） =====
+
+test("合言葉：作ったものは確かめられて、戻る先が取り出せる", async () => {
+  const state = await signOAuthState("/join?room=K7QM", SECRET, 1000);
+  assert.deepEqual(await verifyOAuthState(state, SECRET, 2000), { next: "/join?room=K7QM" });
+});
+
+test("合言葉：期限切れ・書き換え・ほかの鍵・ほかの用途のものは通らない", async () => {
+  const state = await signOAuthState("/join?room=K7QM", SECRET, 1000);
+  assert.equal(await verifyOAuthState(state, SECRET, 1000 + OAUTH_STATE_MAX_AGE_SEC * 1000 + 1), null); // 期限切れ
+  assert.equal(await verifyOAuthState(state.replace(/^./, (c) => (c === "A" ? "B" : "A")), SECRET, 2000), null); // 書き換え
+  assert.equal(await verifyOAuthState(state, "other-secret", 2000), null);
+  assert.equal(await verifyOAuthState(await signSession(USER, SECRET, 1000), SECRET, 2000), null); // セッションは合言葉として使えない
+  assert.equal(await verifyOAuthState(null, SECRET, 2000), null);
+});
+
+test("合言葉：戻る先に外のサイトを入れても、このサイトの中に直される", async () => {
+  const state = await signOAuthState("https://evil.example.com/", SECRET, 1000);
+  assert.deepEqual(await verifyOAuthState(state, SECRET, 2000), { next: "/" });
 });

@@ -1,13 +1,16 @@
 // このファイルは何をするか：
 // GET /api/auth/discord/callback — Discord のログイン画面から戻ってくる場所。
-// 1. 合言葉（state）が、ログインを始めたときと同じか確かめる
+// 1. 合言葉（state）が、このサーバーが作ったものか確かめる（中に、戻る先が入っている）
 // 2. Discord に「この人は誰か」を聞く（名前とアイコン）
 // 3. ログイン中の印（セッション）を Cookie に入れて、元の画面へ戻す
 // Discord からもらう一時的な鍵（アクセストークン）は、名前を聞いたら捨てる。どこにも保存しない。
+//
+// スマホで Discord のアプリから戻ってくるときは、ログインを始めたときとは別のブラウザ（別のタブ）で
+// ここが開くことがある。それでも続きができるように、ブラウザの Cookie には頼らず、合言葉だけで確かめている。
 
 import { NextResponse } from "next/server";
-import { SESSION_MAX_AGE_SEC, readCookie, safeNextPath, signSession, toSessionUser } from "@/lib/authRules";
-import { OAUTH_STATE_COOKIE, SESSION_COOKIE, callbackUrl, getAuthConfig, isHttps, type AuthConfig } from "@/lib/authServer";
+import { SESSION_MAX_AGE_SEC, safeNextPath, signSession, toSessionUser, verifyOAuthState } from "@/lib/authRules";
+import { SESSION_COOKIE, callbackUrl, getAuthConfig, isHttps, type AuthConfig } from "@/lib/authServer";
 
 /**
  * ログインに失敗したときに戻す先。スマホの入口（/join）が理由を表示する。
@@ -42,32 +45,24 @@ async function fetchDiscordUser(req: Request, config: AuthConfig, code: string):
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  let saved: { state?: string; next?: string } = {};
-  const failed = () => {
-    const res = NextResponse.redirect(new URL(failedPath(saved.next), req.url));
-    res.cookies.delete({ name: OAUTH_STATE_COOKIE, path: "/api/auth" });
-    return res;
-  };
-
   const config = getAuthConfig();
-  if (!config) return failed();
+  if (!config) return NextResponse.redirect(new URL(failedPath(undefined), req.url));
 
-  // 合言葉を確かめる（Cookie に入れたものと、Discord から戻ってきたものが同じか）
-  try {
-    saved = JSON.parse(readCookie(req.headers.get("cookie"), OAUTH_STATE_COOKIE) ?? "{}");
-  } catch {
-    // Cookie が壊れていたら、失敗として扱う
-  }
-  const state = url.searchParams.get("state");
-  const code = url.searchParams.get("code");
+  // 合言葉を確かめる（このサーバーが作ったもので、期限が切れていないか）。中に、戻る先が入っている
+  const state = await verifyOAuthState(url.searchParams.get("state"), config.clientSecret);
+  const next = state?.next;
+  const failed = () => NextResponse.redirect(new URL(failedPath(next), req.url));
+  if (!state) return failed();
+
   // code がないのは、許可の画面で「キャンセル」を押したときなど
-  if (!code || !state || !saved.state || state !== saved.state) return failed();
+  const code = url.searchParams.get("code");
+  if (!code) return failed();
 
   try {
     const user = toSessionUser(await fetchDiscordUser(req, config, code));
     if (!user) throw new Error("Discord のユーザー情報の形が想定と違います");
 
-    const res = NextResponse.redirect(new URL(safeNextPath(saved.next), req.url));
+    const res = NextResponse.redirect(new URL(safeNextPath(next), req.url));
     res.cookies.set(SESSION_COOKIE, await signSession(user, config.clientSecret), {
       httpOnly: true, // 画面側の JavaScript からは読めないようにする
       secure: isHttps(req),
@@ -75,7 +70,6 @@ export async function GET(req: Request) {
       path: "/",
       maxAge: SESSION_MAX_AGE_SEC,
     });
-    res.cookies.delete({ name: OAUTH_STATE_COOKIE, path: "/api/auth" });
     return res;
   } catch (e) {
     console.error("[api/auth/discord/callback]", e);

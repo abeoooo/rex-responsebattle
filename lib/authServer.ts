@@ -13,8 +13,6 @@ import { readCookie, verifySession, type SessionUser } from "@/lib/authRules";
 
 /** ログイン中であることを覚えておく Cookie（ブラウザに保存する小さなデータ）の名前 */
 export const SESSION_COOKIE = "rex-session";
-/** ログインの途中だけ使う Cookie の名前（Discord から戻ってきたのが、本当にこのブラウザかを確かめる） */
-export const OAUTH_STATE_COOKIE = "rex-oauth-state";
 
 export type AuthConfig = { clientId: string; clientSecret: string };
 

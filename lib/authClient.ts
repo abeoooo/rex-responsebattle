@@ -32,8 +32,8 @@ export async function fetchMe(): Promise<Me> {
 
 /**
  * Discord のログイン画面の URL を用意する。next には、ログインのあとに戻る先（"/" で始まるパス）を渡す。
- * 返ってきた URL は、ボタン（<a href={url}>）にして、指で押してもらう。
- * スマホでは、押して進むと Discord のアプリが開く（自動で移動させると、ブラウザの中で開いてパスワードを聞かれる）。
+ * 返ってきた URL は、ブラウザでログインするためのもの。
+ * スマホでは、これを lib/discordAppLink.ts でアプリ用のリンクに直して、ボタンから Discord のアプリを開く。
  */
 export async function prepareLogin(next: string): Promise<string> {
   const res = await fetch(`/api/auth/discord/login?format=json&next=${encodeURIComponent(next)}`, { cache: "no-store" });
