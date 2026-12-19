@@ -93,3 +93,16 @@ test("指示文：だんだん感情的になる泥沼のルールがあり、�
     assert.doesNotMatch(prompt, /悪口は軽いノリにとどめ/);
   }
 });
+
+test("指示文：話がずれないように、先に各自の主張（stances）を書かせ、持ち主の入れ替え・言っていないことへの返しを禁じる（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
+    assert.match(prompt, /stances に各 speaker の主張を1文ずつ書く/);
+    assert.match(prompt, /speaker 0 本人のこと/);
+    assert.match(prompt, /言ったことにして返さない/);
+    assert.match(prompt, /台詞に出さない/);
+  }
+  for (const count of [2, 3]) {
+    const avatars = Array.from({ length: count }, () => makeAvatar());
+    assert.match(buildUserPrompt(avatars, "お題"), /"stances": \[/);
+  }
+});
