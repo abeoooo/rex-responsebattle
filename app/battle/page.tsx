@@ -52,7 +52,7 @@ import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } fro
 import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
 import PostActions from "@/components/PostActions";
-import { PostMenuContext, PostMenuSheet, PostMenuButton, quotesOf, repliesOf, type PostMeta } from "@/components/PostMenu";
+import { PostMenuContext, PostMenuSheet, PostMenuButton, fillerCounts, quotesFor, repliesFor, simpleCounts, type PostMeta } from "@/components/PostMenu";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const TURN_INTERVAL_MS = 3500; // 次の発言を出すまでの時間
@@ -427,7 +427,17 @@ export default function BattlePage() {
       time={FILLER_TIMES[f]}
       postId={`filler-${f}`}
       onProfile={() => openProfile(FILLER_POSTS[f].handle)}
-      onOpen={() => openDetail({ postId: `filler-${f}`, name: FILLER_POSTS[f].name, handle: FILLER_POSTS[f].handle, icon: FILLER_POSTS[f].icon, text: FILLER_POSTS[f].text, time: FILLER_TIMES[f] })}
+      onOpen={() =>
+        openDetail({
+          postId: `filler-${f}`,
+          name: FILLER_POSTS[f].name,
+          handle: FILLER_POSTS[f].handle,
+          icon: FILLER_POSTS[f].icon,
+          text: FILLER_POSTS[f].text,
+          time: FILLER_TIMES[f],
+          counts: fillerCounts(FILLER_POSTS[f].likes),
+        })
+      }
     />
   );
   // ハックツ中の人チャンネルの投稿（動画のカードつき）
@@ -458,16 +468,17 @@ export default function BattlePage() {
   const spectatorOf = (index: number, k: number) => SPECTATOR_REPLIES[(index * SPECTATORS_PER_POST + k) % SPECTATOR_REPLIES.length];
   const spectatorPost = (index: number, k: number) => {
     const s = spectatorOf(index, k);
+    const likes = Math.round((30 + (((index + 1) * (k + 3) * 17) % 400)) * growth(index));
     return (
       <SimplePost
         key={`spec-${index}-${k}`}
         {...s}
         time={ago(index)}
         replyTo={who(turns[index]).handle}
-        likes={Math.round((30 + (((index + 1) * (k + 3) * 17) % 400)) * growth(index))}
+        likes={likes}
         postId={`spec-${index}-${k}`}
         onProfile={() => openProfile(s.handle)}
-        onOpen={() => openDetail({ postId: `spec-${index}-${k}`, name: s.name, handle: s.handle, icon: s.icon, text: s.text, time: ago(index) })}
+        onOpen={() => openDetail({ postId: `spec-${index}-${k}`, name: s.name, handle: s.handle, icon: s.icon, text: s.text, time: ago(index), counts: simpleCounts(likes) })}
       />
     );
   };
@@ -492,7 +503,9 @@ export default function BattlePage() {
         time={pastTimeOf(handle, k, startedAt ?? new Date(2026, 11, 19).getTime())}
         postId={id}
         onProfile={() => openProfile(p >= 0 ? (p as PlayerIndex) : handle)}
-        onOpen={() => openDetail({ postId: id, name: u.name, handle, icon: u.icon, text, time: pastTimeOf(handle, k, startedAt ?? new Date(2026, 11, 19).getTime()) })}
+        onOpen={() =>
+          openDetail({ postId: id, name: u.name, handle, icon: u.icon, text, time: pastTimeOf(handle, k, startedAt ?? new Date(2026, 11, 19).getTime()), counts: fillerCounts(20 + ((hashOf(id) * 3) % 3000)) })
+        }
         iconColor={p >= 0 ? `${PLAYER_BG[colorOf(p as PlayerIndex)]} text-[17px] font-bold text-white` : undefined}
       />
     );
@@ -689,13 +702,14 @@ export default function BattlePage() {
         <p className="mt-3 whitespace-pre-wrap text-[17px] leading-6 text-[#e7e9ea]">{p.text}</p>
         <p className="mt-4 text-[15px] text-[#71767b]">{p.time}</p>
         <div className="mt-3 border-t border-[#2f3336] pb-1">
-          <PostActions replies={3} reposts={12} likes={48} views={1200} postId={p.postId} />
+          <PostActions {...p.counts} postId={p.postId} />
         </div>
       </article>
-      {/* 返信（見本の投稿。押すとその返信の詳細へ） */}
-      {repliesOf(p.postId).map((r, k) => {
+      {/* 返信（この投稿の内容に合わせたもの。押すとその返信の詳細へ） */}
+      {repliesFor(p.handle).map((r, k) => {
         const id = `${p.postId}-r${k}`;
-        const meta: PostMeta = { postId: id, name: r.name, handle: r.handle, icon: r.icon, text: r.text, time: "いま" };
+        const likes = 25 + k * 40;
+        const meta: PostMeta = { postId: id, name: r.name, handle: r.handle, icon: r.icon, text: r.text, time: "いま", counts: simpleCounts(likes) };
         return (
           <SimplePost
             key={id}
@@ -705,7 +719,7 @@ export default function BattlePage() {
             text={r.text}
             time="いま"
             replyTo={p.handle}
-            likes={20 + k * 13}
+            likes={likes}
             postId={id}
             onProfile={() => openProfile(r.handle)}
             onOpen={() => openDetail(meta)}
@@ -718,8 +732,9 @@ export default function BattlePage() {
   const quotesPage = (p: PostMeta) => (
     <>
       <p className="border-b border-[#2f3336] px-4 py-3 text-[15px] text-[#71767b]">{p.name}さんのポストを引用しています</p>
-      {quotesOf(p.postId).map((q, k) => {
+      {quotesFor(p.handle).map((q, k) => {
         const id = `${p.postId}-q${k}`;
+        const likes = 15 + k * 9;
         return (
           <div key={id} className="border-b border-[#2f3336]">
             <SimplePost
@@ -728,10 +743,10 @@ export default function BattlePage() {
               icon={q.icon}
               text={q.text}
               time="いま"
-              likes={15 + k * 9}
+              likes={likes}
               postId={id}
               onProfile={() => openProfile(q.handle)}
-              onOpen={() => openDetail({ postId: id, name: q.name, handle: q.handle, icon: q.icon, text: q.text, time: "いま" })}
+              onOpen={() => openDetail({ postId: id, name: q.name, handle: q.handle, icon: q.icon, text: q.text, time: "いま", counts: simpleCounts(likes) })}
             />
             <div className="mx-4 mb-3 rounded-xl border border-[#2f3336] px-3 py-2 text-[14px] leading-5">
               <p className="font-bold text-[#e7e9ea]">{p.name} <span className="font-normal text-[#71767b]">{p.handle}</span></p>

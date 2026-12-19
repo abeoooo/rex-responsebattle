@@ -65,7 +65,7 @@ export default function ReplyPost({ name, handle, time, replyTo, text, color, da
               {handle} · {time}
             </span>
           </p>
-          <PostMenuButton meta={postId ? { postId, name, handle, icon: name.slice(0, 1), text, time } : undefined} />
+          <PostMenuButton meta={postId ? { postId, name, handle, icon: name.slice(0, 1), text, time, counts: { replies, reposts: Math.round(damage * growth), likes, views: Math.round((total * 211 + 40) * growth) } } : undefined} />
         </div>
         {replyTo && (
           <p className="text-[15px] leading-5 text-[#71767b]">

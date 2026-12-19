@@ -8,38 +8,56 @@
 "use client";
 
 import { createContext, useContext, type MouseEvent } from "react";
-import { SPECTATOR_REPLIES, type SpectatorReply } from "@/components/timelineFillers";
+import { FILLER_POSTS, RELATED_REPLIES, SPECTATOR_REPLIES, type SpectatorReply } from "@/components/timelineFillers";
+
+/** 投稿に出す数字（返信・リポスト・いいね・表示回数）。タイムラインと詳細で同じ数字にするために、ここで決める */
+export type Counts = { replies: number; reposts: number; likes: number; views: number };
 
 /** 押された投稿の中身（メニュー・詳細・引用で使う） */
 export type PostMeta = {
   postId: string; // 投稿のID（いいねなどと同じ）
   name: string; // 名前
-  handle: string; // @ID
+  handle: string; // @ID（返信・引用の中身を決めるのに使う）
   icon: string; // アイコンの文字・絵文字
   text: string; // 本文
   time: string; // 投稿時刻（表示用）
+  counts: Counts; // タイムラインで出していた数字（開いたあとも同じ数字を出す）
 };
 
 export const PostMenuContext = createContext<((meta: PostMeta) => void) | null>(null);
 
-/** 投稿のIDから、いつも同じ番号を作る（同じ投稿なら、いつも同じ返信・引用になる） */
-const hashOf = (s: string) => {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return h;
+/** 関係ない投稿（FILLER_POSTS）の数字。FillerPost の表示と同じ式 */
+export const fillerCounts = (likes: number): Counts => ({
+  replies: Math.round(likes / 40),
+  reposts: Math.round(likes / 9),
+  likes,
+  views: likes * 23,
+});
+
+/** 観客の返信など、アイコンが絵文字のふつうの投稿の数字。SimplePost の表示と同じ式 */
+export const simpleCounts = (likes: number): Counts => ({
+  replies: 0,
+  reposts: Math.round(likes / 9),
+  likes,
+  views: likes * 23 + 15,
+});
+
+/** 返信の人（FILLER_POSTS か SPECTATOR_REPLIES から、@ID で探す） */
+const authorOf = (handle: string): SpectatorReply | null => {
+  const f = FILLER_POSTS.find((p) => p.handle === handle);
+  if (f) return { name: f.name, handle: f.handle, icon: f.icon, text: "" };
+  return SPECTATOR_REPLIES.find((s) => s.handle === handle) ?? null;
 };
 
-/** 投稿への返信（観客の投稿から3つ） */
-export const repliesOf = (postId: string): SpectatorReply[] => {
-  const h = hashOf(postId);
-  return [0, 1, 2].map((k) => SPECTATOR_REPLIES[(h + k * 5) % SPECTATOR_REPLIES.length]);
-};
+/** 投稿への返信（その投稿の内容に合わせて書いたもの。なければ空） */
+export const repliesFor = (handle: string): SpectatorReply[] =>
+  (RELATED_REPLIES[handle] ?? []).flatMap((r) => {
+    const a = authorOf(r.by);
+    return a ? [{ name: a.name, handle: a.handle, icon: a.icon, text: r.text }] : [];
+  });
 
-/** 投稿を引用したポスト（観客の投稿から3つ。返信とは別の順番） */
-export const quotesOf = (postId: string): SpectatorReply[] => {
-  const h = hashOf(`quote:${postId}`);
-  return [0, 1, 2].map((k) => SPECTATOR_REPLIES[(h + k * 7 + 3) % SPECTATOR_REPLIES.length]);
-};
+/** 投稿を引用したポスト（返信と同じ内容を、逆の順番で出す。元の投稿は引用の下に出す） */
+export const quotesFor = (handle: string): SpectatorReply[] => [...repliesFor(handle)].reverse();
 
 /** 三点リーダーのボタン。押すとメニューを開く（Provider の外では、ただの飾り） */
 export function PostMenuButton({ meta }: { meta?: PostMeta }) {

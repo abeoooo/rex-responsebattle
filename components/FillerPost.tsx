@@ -11,7 +11,7 @@ import type { MouseEvent } from "react";
 
 import PostActions from "@/components/PostActions";
 import UserIcon from "@/components/UserIcon";
-import { PostMenuButton } from "@/components/PostMenu";
+import { PostMenuButton, fillerCounts, simpleCounts } from "@/components/PostMenu";
 import type { AdPost, FillerPost as FillerPostData } from "@/components/timelineFillers";
 
 /** アイコン・名前を押したとき、投稿全体の動きは止めてプロフィールを開く */
@@ -55,11 +55,11 @@ export function FillerPost({
           <span className="truncate text-[#71767b]">
             {post.handle} · {time}
           </span>
-          <PostMenuButton meta={postId ? { postId, name: post.name, handle: post.handle, icon: post.icon, text: post.text, time } : undefined} />
+          <PostMenuButton meta={postId ? { postId, name: post.name, handle: post.handle, icon: post.icon, text: post.text, time, counts: fillerCounts(post.likes) } : undefined} />
         </p>
         <p className="mt-0.5 whitespace-pre-wrap text-[15px] leading-snug text-[#e7e9ea]">{post.text}</p>
         {post.video && <VideoCard {...post.video} />}
-        <PostActions replies={Math.round(post.likes / 40)} reposts={Math.round(post.likes / 9)} likes={post.likes} views={post.likes * 23} postId={postId} />
+        <PostActions {...fillerCounts(post.likes)} postId={postId} />
       </div>
     </article>
   );
@@ -178,7 +178,7 @@ export function SimplePost({
           <span className="truncate text-[#71767b]">
             {handle} · {time}
           </span>
-          <PostMenuButton meta={postId ? { postId, name, handle, icon, text, time } : undefined} />
+          <PostMenuButton meta={postId ? { postId, name, handle, icon, text, time, counts: simpleCounts(likes) } : undefined} />
         </p>
         {replyTo && (
           <p className="text-[15px] leading-5 text-[#71767b]">
@@ -186,7 +186,7 @@ export function SimplePost({
           </p>
         )}
         <p className="mt-0.5 text-[15px] leading-5 text-[#e7e9ea]">{text}</p>
-        <PostActions replies={0} reposts={Math.round(likes / 9)} likes={likes} views={likes * 23 + 15} postId={postId} />
+        <PostActions {...simpleCounts(likes)} postId={postId} />
       </div>
     </article>
   );

@@ -47,7 +47,7 @@ export default function FocusPost({ name, handle, color, replyTo, text, timeLabe
           <p className="truncate text-[15px] font-bold text-[#e7e9ea]">{name}</p>
           <p className="truncate text-[15px] text-[#71767b]">{handle}</p>
         </div>
-        <PostMenuButton meta={postId ? { postId, name, handle, icon: name.slice(0, 1), text, time: timeLabel } : undefined} />
+        <PostMenuButton meta={postId ? { postId, name, handle, icon: name.slice(0, 1), text, time: timeLabel, counts: { replies, reposts, likes, views } } : undefined} />
       </div>
 
       {replyTo && (
