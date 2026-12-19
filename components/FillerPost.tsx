@@ -4,6 +4,7 @@
 // SimplePost は、観客や審判の返信など「アイコンが絵文字のふつうの投稿」に使う。
 // onProfile を渡すとアイコン・名前からプロフィールを開け、postId を渡すといいね・リポストを自分で押せる。
 // 投稿のデータに iconUrl があればアイコンを画像に、video があれば動画のカードを出す。
+// iconImage に Discord のアイコンの URL を渡すと、それをアイコンに出す（ほかの人の今までのレスバ用）。
 
 "use client";
 
@@ -23,8 +24,22 @@ const profileClick = (onProfile?: () => void) =>
     : undefined;
 
 /** 丸いアイコン（押せる）。@ID のアイコン画像があれば画像、なければ絵文字 */
-function EmojiIcon({ icon, handle, onProfile, color = "bg-[#333639]" }: { icon: string; handle?: string; onProfile?: () => void; color?: string }) {
-  return <UserIcon handle={handle} icon={icon} color={color} textClass={color.includes("text-") ? "" : "text-xl"} onClick={profileClick(onProfile)} />;
+function EmojiIcon({
+  icon,
+  handle,
+  onProfile,
+  color = "bg-[#333639]",
+  image,
+}: {
+  icon: string;
+  handle?: string;
+  onProfile?: () => void;
+  color?: string;
+  image?: string;
+}) {
+  return (
+    <UserIcon handle={handle} icon={icon} color={color} textClass={color.includes("text-") ? "" : "text-xl"} imageUrl={image} onClick={profileClick(onProfile)} />
+  );
 }
 
 /** ふつうの投稿 */
@@ -34,16 +49,18 @@ export function FillerPost({
   onProfile,
   postId,
   iconColor,
+  iconImage,
 }: {
   post: FillerPostData;
   time: string;
   onProfile?: () => void;
   postId?: string;
   iconColor?: string; // アイコンの背景色など（レスバの2人の赤・青に使う。省略すると灰色）
+  iconImage?: string; // Discord のアイコンの URL
 }) {
   return (
     <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
-      <EmojiIcon icon={post.icon} handle={post.handle} onProfile={onProfile} color={iconColor} />
+      <EmojiIcon icon={post.icon} handle={post.handle} onProfile={onProfile} color={iconColor} image={iconImage} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-[15px]">
           <span onClick={profileClick(onProfile)} className="cursor-pointer truncate font-bold text-[#e7e9ea] hover:underline">
@@ -144,6 +161,7 @@ export function SimplePost({
   verified = false,
   onProfile,
   postId,
+  iconImage,
 }: {
   name: string;
   handle: string;
@@ -155,10 +173,11 @@ export function SimplePost({
   verified?: boolean;
   onProfile?: () => void; // アイコン・名前を押したとき（プロフィールを開く）
   postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
+  iconImage?: string; // Discord のアイコンの URL
 }) {
   return (
     <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">
-      <EmojiIcon icon={icon} handle={handle} onProfile={onProfile} />
+      <EmojiIcon icon={icon} handle={handle} onProfile={onProfile} image={iconImage} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-[15px] leading-5">
           <span onClick={profileClick(onProfile)} className="cursor-pointer truncate font-bold text-[#e7e9ea] hover:underline">
