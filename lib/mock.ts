@@ -4,7 +4,7 @@
 // バトルはHPが0になるまで続くので、下の発言をくり返して必要な数だけ作る。
 
 import type { PlayerIndex, Scores } from "@/types";
-import { TURNS_PER_CALL } from "@/lib/prompt";
+import { TURNS_PER_CALL } from "./prompt.ts"; // テスト（node --test）からも読めるよう、相対パス＋拡張子で書く
 
 export type RawTurn = { speaker: PlayerIndex; text: string; scores: Scores; comment: string };
 
