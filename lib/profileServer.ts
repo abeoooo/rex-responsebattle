@@ -8,7 +8,7 @@
 //
 // 材料を集めるのに失敗しても、ログインは止めない（材料なしで進む）。
 
-import { buildProfileHints, githubLogin, toGithubHint, toServiceHints, type GithubHint } from "@/lib/profileHints";
+import { buildProfileHints, githubLogin, toGithubHint, toServiceHints, type GithubHint, type ProfileHints } from "@/lib/profileHints";
 import { saveProfileHints } from "@/lib/profileStore";
 
 const GITHUB_TIMEOUT_MS = 2500; // GitHub の返事を待つ時間。これを超えたら、GitHub の材料はあきらめる（ログインを待たせないため）
@@ -43,15 +43,18 @@ async function fetchGithubHint(login: string): Promise<GithubHint | null> {
 
 /**
  * Discord から届いたユーザー情報と連携サービスの一覧から、材料を集めて保存する。
+ * 保存できた材料を返す（このあと、人物メモを作るのに使う）。集められなかったときは null。
  * 失敗しても例外は投げない（ログインを止めないため）。
  */
-export async function collectAndSaveProfileHints(discordId: string, user: unknown, connections: unknown): Promise<void> {
+export async function collectAndSaveProfileHints(discordId: string, user: unknown, connections: unknown): Promise<ProfileHints | null> {
   try {
     const login = githubLogin(toServiceHints(connections));
     const github = login ? await fetchGithubHint(login) : null;
     const hints = buildProfileHints(user, connections, github);
     if (hints) await saveProfileHints(discordId, hints);
+    return hints;
   } catch (e) {
     console.error("[profile] 材料を保存できませんでした:", e);
+    return null;
   }
 }

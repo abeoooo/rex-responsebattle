@@ -100,6 +100,7 @@ PC    ：/host 待機画面（QR と、みんなの診断結果） → 開始ボ
 | `app/api/auth/` / `lib/authServer.ts` / `lib/authRules.ts` | Discord ログイン（名前とアイコンをもらう） | 経験者 |
 | `lib/authClient.ts` | 画面からログイン中の人（名前・アイコン）を調べる関数 | 経験者 |
 | `lib/profileHints.ts` / `lib/profileStore.ts` / `lib/profileServer.ts` | Discord のプロフィールから集める、性格を推測する材料 | 経験者 |
+| `lib/persona.ts` / `lib/personaServer.ts` | 人物メモ（材料から AI がまとめる、その人らしさの短いメモ。台本を作る AI に渡す） | 経験者 |
 | `app/api/discord/` / `lib/discordRules.ts` | Discord のチャンネルに出す「診断を始める」ボタン（押すと、名前とアイコン付きで参加できる） | 経験者 |
 | `types/index.ts` | 型定義（Avatar / Turn / Battle） | 経験者（変えるときは全員に共有） |
 | `context/GameContext.tsx` | 画面をまたいでデータを保持する仕組み | 経験者 |
@@ -152,6 +153,7 @@ Battle  // { avatars, turns: Turn[], winner: 0 | 1 | "draw" }
 - JSONが壊れていたら **1回だけリトライ**
 - ダメージは `lib/battle.ts` で計算：`審判の点数合計 × 攻撃側の倍率 ÷ 防御側のメンタル係数`
 - `USE_MOCK=true` なら LLM を呼ばず `lib/mock.ts` を返す
+- Discord でログインした人には「人物メモ」（`avatar.persona`）が付いていることがあり、そのときは指示文に「本人らしさ」として入る（くわしくは `docs/discord-login.md`）
 - モデルは `gemini-3.5-flash-lite`（環境変数 `GEMINI_MODEL` で変更可）。ライブラリは使わず `fetch` で REST API を直接呼ぶ
 - JSON で返させる設定（`responseMimeType`）にしている。安全フィルタで止められたり返事が空だったりしたときも1回リトライ
 - 無料枠には回数制限がある（https://aistudio.google.com/rate-limit で確認）。また無料枠では、送った内容が Google の改善に使われることがある

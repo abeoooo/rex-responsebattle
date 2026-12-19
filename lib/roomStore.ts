@@ -7,7 +7,7 @@
 //   participants … 参加者。どの部屋に、どの分身で参加したか（Discord でログインした人は、その ID・名前・アイコンも）
 //                  待機画面から呼んだ「前に診断した人」も、ここに入る（past = 1。前の結果の写し）
 //   entries      … 入口を通って、診断を始めた人（待機画面に「診断中」と出すため）
-//   profiles     … Discord でログインした人の、性格を推測する材料（読み書きは lib/profileStore.ts）
+//   profiles     … Discord でログインした人の、性格を推測する材料と、人物メモ（読み書きは lib/profileStore.ts）
 // ※ 前に使っていた settings の表と、rooms の invite_url の列がデータベースに残っているが、いまは使っていない
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
@@ -91,6 +91,14 @@ export async function getDb(): Promise<D1> {
     if (!has("user")) await db.prepare(`ALTER TABLE participants ADD COLUMN user TEXT`).run();
     //   past       … 1 なら、待機画面から呼んだ「前に診断した人」（前の結果の写し）。その場で診断した人は 0
     if (!has("past")) await db.prepare(`ALTER TABLE participants ADD COLUMN past INTEGER NOT NULL DEFAULT 0`).run();
+
+    // profiles の表に、あとから足した列
+    //   persona    … 人物メモ（その人らしさを AI がまとめた短い文章。lib/persona.ts）
+    //   persona_at … 人物メモを作った時刻（ミリ秒）
+    const { results: profileColumns } = await db.prepare(`SELECT name FROM pragma_table_info('profiles')`).all<{ name: string }>();
+    const profileHas = (name: string) => profileColumns.some((column) => column.name === name);
+    if (!profileHas("persona")) await db.prepare(`ALTER TABLE profiles ADD COLUMN persona TEXT`).run();
+    if (!profileHas("persona_at")) await db.prepare(`ALTER TABLE profiles ADD COLUMN persona_at INTEGER`).run();
 
     schemaReady = true;
   }
