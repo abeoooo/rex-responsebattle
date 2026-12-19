@@ -5,6 +5,7 @@
 // 表（テーブル）は3つ：
 //   rooms        … 部屋。部屋コードと状態（waiting / started）
 //   participants … 参加者。どの部屋に、どの分身で参加したか（Discord でログインした人は、その ID・名前・アイコンも）
+//   entries      … 入口を通って、診断を始めた人（待機画面に「診断中」と出すため）
 //   profiles     … Discord でログインした人の、性格を推測する材料（読み書きは lib/profileStore.ts）
 // ※ 前に使っていた settings の表と、rooms の invite_url の列がデータベースに残っているが、いまは使っていない
 
@@ -60,6 +61,15 @@ export async function getDb(): Promise<D1> {
       ),
       db.prepare(`CREATE INDEX IF NOT EXISTS participants_room ON participants (room_code, joined_at)`),
       db.prepare(
+        `CREATE TABLE IF NOT EXISTS entries (
+          room_code TEXT NOT NULL,
+          discord_id TEXT NOT NULL,
+          user TEXT NOT NULL,
+          entered_at INTEGER NOT NULL,
+          PRIMARY KEY (room_code, discord_id)
+        )`,
+      ),
+      db.prepare(
         `CREATE TABLE IF NOT EXISTS profiles (
           discord_id TEXT PRIMARY KEY,
           hints TEXT NOT NULL,
@@ -92,7 +102,7 @@ export async function createRoom(): Promise<Room> {
       .bind(code, Date.now())
       .run();
     if (result.meta.changes === 1) {
-      return { code, status: "waiting", maxPlayers: MAX_PLAYERS, participants: [] };
+      return { code, status: "waiting", maxPlayers: MAX_PLAYERS, participants: [], diagnosing: [] };
     }
   }
   throw new Error("部屋コードを作れませんでした");
@@ -118,7 +128,40 @@ export async function getRoom(code: string): Promise<Room | null> {
     joinedAt: row.joined_at,
     user: row.user ? (JSON.parse(row.user) as RoomUser) : null,
   }));
-  return { code: room.code, status: room.status, maxPlayers: MAX_PLAYERS, participants };
+
+  // 診断している途中の人：入口を通ったが、まだ結果を送っていない人。
+  // 途中でやめた人がずっと残らないように、入口を通ってから時間がたった人は出さない
+  const { results: entries } = await db
+    .prepare(
+      `SELECT user FROM entries
+       WHERE room_code = ? AND entered_at > ?
+         AND discord_id NOT IN (SELECT discord_id FROM participants WHERE room_code = ? AND discord_id IS NOT NULL)
+       ORDER BY entered_at`,
+    )
+    .bind(code, Date.now() - DIAGNOSING_MAX_AGE_MS, code)
+    .all<{ user: string }>();
+  const diagnosing = entries.map((row) => JSON.parse(row.user) as RoomUser);
+
+  return { code: room.code, status: room.status, maxPlayers: MAX_PLAYERS, participants, diagnosing };
+}
+
+/** 「診断中」として出しておく時間（30分）。診断は3分ほどなので、これを超えたら途中でやめたとみなす */
+const DIAGNOSING_MAX_AGE_MS = 30 * 60 * 1000;
+
+/**
+ * 「この人が診断を始めた」と部屋に覚えさせる（待機画面に「診断中」と出る）。
+ * 部屋がない・もう始まっているときは、何もしない。同じ人が何度呼んでも、1人ぶんのまま。
+ */
+export async function enterRoom(code: string, user: JoinUser): Promise<void> {
+  const db = await getDb();
+  await db
+    .prepare(
+      `INSERT OR REPLACE INTO entries (room_code, discord_id, user, entered_at)
+       SELECT ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM rooms WHERE code = ? AND status = 'waiting')`,
+    )
+    .bind(code, user.id, JSON.stringify({ name: user.name, iconUrl: user.iconUrl } satisfies RoomUser), Date.now(), code)
+    .run();
 }
 
 /** いま受付中の、いちばん新しい部屋のコード。なければ null（Discord の、いつでも使えるボタンが押されたときの行き先） */

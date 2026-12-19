@@ -58,6 +58,14 @@ export function setJoinedRoomCode(code: string | null) {
   sessionStorage.removeItem(PARTICIPANT_ID_KEY);
 }
 
+/**
+ * 「診断を始めた」と部屋に知らせる（QR の入口 /join が呼ぶ）。PC の待機画面に「診断中」と出る。
+ * 知らせられなくても診断はできるので、失敗しても何もしない（返事も待たない）。
+ */
+export function announceDiagnosing(code: string): void {
+  fetch(`/api/rooms/${encodeURIComponent(code)}/enter`, { method: "POST", keepalive: true }).catch(() => {});
+}
+
 /** 部屋に参加済みなら、自分の番号。まだなら null */
 export function getParticipantId(): string | null {
   return sessionStorage.getItem(PARTICIPANT_ID_KEY);

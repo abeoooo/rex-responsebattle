@@ -21,7 +21,7 @@ import QRCode from "qrcode";
 import { useGame } from "@/context/GameContext";
 import { createRoom, fetchRoom, startRoom } from "@/lib/roomClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, type AxisKey } from "@/lib/diagnosis";
-import { MIN_PLAYERS_TO_START, canStart, pickFighters, type Participant, type Room } from "@/lib/roomRules";
+import { MIN_PLAYERS_TO_START, canStart, pickFighters, type Participant, type Room, type RoomUser } from "@/lib/roomRules";
 
 const POLL_INTERVAL_MS = 2000; // 参加者の一覧を更新する間隔
 const HOST_ROOM_KEY = "rex-host-room-code"; // 再読み込みしても同じ部屋を使えるように、部屋コードを覚えておく
@@ -74,10 +74,7 @@ export default function HostPage() {
     openRoom(false);
   }, []);
 
-  // QR コードにする URL。
-  // Discord のチャンネルに入口のボタンを出したあとは、そのチャンネルを開く URL にする
-  // （スマホで読むと Discord のアプリが開き、ボタンを押すだけで、名前とアイコン付きで参加できる）。
-  // 出す前は、このサイトの入口（/join）の URL。
+  // QR コードにする URL。このサイトの入口（/join）を開く
   const qrUrl = joinUrl;
 
   // QR コードにする URL が決まったら（変わったら）、QR コードを描く
@@ -120,6 +117,7 @@ export default function HostPage() {
   };
 
   const participants = room?.participants ?? [];
+  const diagnosing = room?.diagnosing ?? []; // いま診断している途中の人
   const maxPlayers = room?.maxPlayers ?? 4;
 
   return (
@@ -129,9 +127,12 @@ export default function HostPage() {
           <p className="text-sm font-bold tracking-widest text-zinc-500">MBTI風 性格診断</p>
           <h1 className="text-5xl font-black">みんなのタイプ</h1>
         </div>
-        <p className="text-2xl font-bold text-zinc-400">
-          <span className="text-5xl font-black text-white">{participants.length}</span> / {maxPlayers} 人
-        </p>
+        <div className="text-right">
+          <p className="text-2xl font-bold text-zinc-400">
+            <span className="text-5xl font-black text-white">{participants.length}</span> / {maxPlayers} 人
+          </p>
+          {diagnosing.length > 0 && <p className="animate-pulse text-sm font-bold text-sky-400">診断中：{diagnosing.length}人</p>}
+        </div>
       </header>
 
       {error && <p className="rounded-xl bg-rose-950 px-5 py-3 font-bold text-rose-200">{error}</p>}
@@ -151,11 +152,13 @@ export default function HostPage() {
           <p className="font-mono text-sm break-all text-zinc-400">{joinUrl}</p>
         </section>
 
-        {/* 右：参加者の一覧（空いている席は点線で表示） */}
+        {/* 右：参加者の一覧。診断が終わった人 → 診断中の人 → 空いている席（点線）の順に並べる */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {Array.from({ length: maxPlayers }, (_, i) => (
-            <ParticipantCard key={participants[i]?.id ?? `empty-${i}`} index={i} participant={participants[i]} />
-          ))}
+          {Array.from({ length: maxPlayers }, (_, i) => {
+            const user = diagnosing[i - participants.length];
+            if (!participants[i] && user) return <DiagnosingCard key={`diagnosing-${i}`} user={user} />;
+            return <ParticipantCard key={participants[i]?.id ?? `empty-${i}`} index={i} participant={participants[i]} />;
+          })}
         </section>
       </div>
 
@@ -185,12 +188,38 @@ export default function HostPage() {
 /** Discord のアイコンの URL か（それ以外の場所の画像は表示しない） */
 const isDiscordIcon = (url: string) => url.startsWith("https://cdn.discordapp.com/");
 
+/** 診断している途中の人のカード。名前とアイコンだけを出して、「診断中」と表示する */
+function DiagnosingCard({ user }: { user: RoomUser }) {
+  return (
+    <div className="flex min-h-40 flex-col justify-center gap-4 rounded-3xl border-2 border-dashed border-sky-800 bg-zinc-950 p-6">
+      <div className="flex items-center gap-3">
+        {isDiscordIcon(user.iconUrl) ? (
+          // Discord のアイコン。外のサイトの画像なので、Next.js の画像の仕組み（next/image）は使わず、そのまま表示する
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={user.iconUrl} alt="" className="size-12 shrink-0 rounded-full bg-zinc-800 object-cover" />
+        ) : (
+          <span className="size-12 shrink-0 rounded-full bg-zinc-800" />
+        )}
+        <p className="min-w-0 flex-1 truncate text-2xl font-black">{user.name}</p>
+      </div>
+      <p className="flex items-center gap-2 font-bold text-sky-400">
+        {/* 点滅する丸：いま診断している途中だと伝える */}
+        <span className="relative flex size-3 shrink-0">
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-75" />
+          <span className="relative inline-flex size-3 rounded-full bg-sky-400" />
+        </span>
+        診断中…
+      </p>
+    </div>
+  );
+}
+
 /** 参加者1人分のカード。participant がなければ「空いている席」を表示する */
 function ParticipantCard({ index, participant }: { index: number; participant?: Participant }) {
   if (!participant) {
     return (
       <div className="flex min-h-40 items-center justify-center rounded-3xl border-2 border-dashed border-zinc-800 text-zinc-600">
-        <p className="animate-pulse font-bold">診断中の人を待っています…</p>
+        <p className="animate-pulse font-bold">参加を待っています…</p>
       </div>
     );
   }

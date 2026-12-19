@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation";
 import Screen from "@/components/Screen";
 import { fetchMe, prepareLogin } from "@/lib/authClient";
 import { discordAppLink } from "@/lib/discordAppLink";
-import { fetchRoom, setJoinedRoomCode } from "@/lib/roomClient";
+import { announceDiagnosing, fetchRoom, setJoinedRoomCode } from "@/lib/roomClient";
 
 export default function JoinPage() {
   const router = useRouter();
@@ -64,6 +64,7 @@ export default function JoinPage() {
             return;
           }
           setJoinedRoomCode(room.code);
+          announceDiagnosing(room.code); // PC の待機画面に「診断中」と出す
           router.replace("/");
         }
       } catch (e) {
@@ -82,6 +83,7 @@ export default function JoinPage() {
       const me = await fetchMe();
       if (!me.user) return;
       setJoinedRoomCode(login.roomCode);
+      announceDiagnosing(login.roomCode);
       router.replace("/");
     };
     document.addEventListener("visibilitychange", onVisible);
