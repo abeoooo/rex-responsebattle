@@ -6,9 +6,11 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { GameProvider } from "@/context/GameContext";
 
+// ブラウザのタブに出るタイトルと、リンクを共有したときなどに出る説明文。
+// レスバ（口論バトル）のことは会場の画面まで内緒にするので、ただの MBTI 診断に見せている
 export const metadata: Metadata = {
-  title: "AI分身レスバ",
-  description: "診断で生まれたAI分身同士がレスバする！",
+  title: "MBTI診断",
+  description: "14の質問でわかる、あなたの性格タイプ",
 };
 
 // スマホで拡大されないようにする
