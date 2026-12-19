@@ -8,7 +8,7 @@
 "use client";
 
 import { createContext, useContext, type MouseEvent } from "react";
-import { FILLER_POSTS, RELATED_REPLIES, SEARCH_LINE_REPLIES, SPECTATOR_REPLIES, type SpectatorReply } from "@/components/timelineFillers";
+import { FILLER_POSTS, RELATED_REPLIES, SEARCH_LINE_REPLIES, SPECTATOR_REPLIES, TOPIC_REPLIES, type SpectatorReply } from "@/components/timelineFillers";
 
 /** 投稿に出す数字（返信・リポスト・いいね・表示回数）。タイムラインと詳細で同じ数字にするために、ここで決める */
 export type Counts = { replies: number; reposts: number; likes: number; views: number };
@@ -88,6 +88,14 @@ const REACTIONS: string[] = [
   "おつかれさまです",
 ];
 
+/** トレンドのワードを入れて、返信が足りないときに足す文（ワードの話題に合う言い方） */
+const TOPIC_FILLERS: ((word: string) => string)[] = [
+  (w) => `${w}、みなさんはどう思いますか`,
+  (w) => `${w}の話、もっと聞きたいです`,
+  (w) => `${w}の情報、どこで見られますか`,
+  (w) => `${w}、続報があったら教えてください`,
+];
+
 /** 投稿の本文に入っている、トレンドの一言（SEARCH_LINE_REPLIES のキー）を探す。長い言葉を優先 */
 const lineKeyOf = (text: string): string | undefined =>
   Object.keys(SEARCH_LINE_REPLIES)
@@ -103,19 +111,21 @@ export const repliesOfPost = (p: Pick<PostMeta, "postId" | "handle" | "topic" | 
   const h = hashOf(p.postId ?? p.text);
   const authored = repliesFor(p.handle);
   const lineKey = p.topic ? lineKeyOf(p.text) : undefined;
+  // トレンドのワードに決めた返信（あれば）→ 一言に合わせた返信
+  const texts: string[] = authored.length > 0 ? [] : [...(p.topic ? (TOPIC_REPLIES[p.topic] ?? []) : []), ...(lineKey ? SEARCH_LINE_REPLIES[lineKey] : [])];
   const base: SpectatorReply[] =
     authored.length > 0
       ? authored
-      : lineKey
-        ? SEARCH_LINE_REPLIES[lineKey].map((text, k) => {
-            const a = SPECTATOR_REPLIES[(h + k * 3) % SPECTATOR_REPLIES.length];
-            return { name: a.name, handle: a.handle, icon: a.icon, text };
-          })
-        : [];
+      : texts.map((text, k) => {
+          const a = SPECTATOR_REPLIES[(h + k * 3) % SPECTATOR_REPLIES.length];
+          return { name: a.name, handle: a.handle, icon: a.icon, text };
+        });
   const list = [...base];
+  // 足りない分：トレンドなら、ワードに合う言い方で埋める。それ以外は、どの投稿にも合う反応
+  const fill = p.topic ? TOPIC_FILLERS.map((f) => f(p.topic as string)) : REACTIONS;
   for (let i = 0; list.length < n; i++) {
     const a = SPECTATOR_REPLIES[(h + i * 7 + 1) % SPECTATOR_REPLIES.length];
-    list.push({ name: a.name, handle: a.handle, icon: a.icon, text: REACTIONS[(h + i) % REACTIONS.length] });
+    list.push({ name: a.name, handle: a.handle, icon: a.icon, text: fill[(h + i) % fill.length] });
   }
   return list.slice(0, n);
 };
