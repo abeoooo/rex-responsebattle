@@ -1,7 +1,7 @@
 # このファイルは何をするか：
 # GitHub に push したときや PR を出したときに、自動で「lint」「test」「build」を実行する（CI）。
 # ✅ が付けばOK、❌ が付いたら PR の「Details」からエラーを見て直す（わからなければ経験者へ）。
-# デプロイ（CD）は Vercel が自動でやるので、ここではやらない。
+# デプロイ（公開）はここではやらない。手順は docs/cloudflare-setup.md にある。
 
 name: CI
 

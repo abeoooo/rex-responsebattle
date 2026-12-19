@@ -6,7 +6,7 @@ MVPでは **1台のスマホで2人が順番に診断** します。
 
 - Next.js（App Router）+ TypeScript + Tailwind CSS
 - LLM：Claude（Anthropic API）
-- デプロイ：Vercel
+- デプロイ：Cloudflare Workers
 
 ---
 
@@ -132,13 +132,14 @@ Battle  // { avatars, turns: Turn[], winner: 0 | 1 | "draw" }
 - `USE_MOCK=true` なら LLM を呼ばず `lib/mock.ts` を返す
 - モデルは `claude-opus-5-5`、待ち時間を短くするため `effort: "low"`。安全フィルタで断られたときは server-side fallback で別モデルに自動切り替え
 
-## 6. デプロイ（Vercel）
+## 6. デプロイ（Cloudflare）
 
-👉 **くわしい手順は [docs/vercel-setup.md](docs/vercel-setup.md) を見てください**（お試しURLの設定や、困ったときの対処もあります）
+公開先：https://rex-responsebattle.shiomizu.workers.dev
 
-1. https://vercel.com に GitHub でログイン → **Add New → Project** でこのリポジトリを選ぶ
-2. **Environment Variables** に `ANTHROPIC_API_KEY` と `USE_MOCK`（本番は `false`）を設定
-3. **Deploy** を押す。出てきたURLをQRコードにすればスマホから開けます
+👉 **くわしい手順は [docs/cloudflare-setup.md](docs/cloudflare-setup.md) を見てください**（画面を作るだけなら読まなくて大丈夫です）
+
+- 公開するとき：`npm run deploy`（Cloudflare のアカウントに入れる人だけ）
+- 公開前に手元で確かめるとき：`npm run preview`
 
 ## 7. よく使うコマンド
 
@@ -147,6 +148,7 @@ Battle  // { avatars, turns: Turn[], winner: 0 | 1 | "draw" }
 | `npm run dev` | 開発サーバー起動 |
 | `npm run build` | 本番ビルド（PRを出す前に通るか確認） |
 | `npm run lint` | コードのチェック |
+| `npm run preview` | Cloudflare と同じ環境で手元で動かす（公開前の確認用。先に `.dev.vars.example` を `.dev.vars` にコピーする） |
 | `npm test` | テスト（計算や質問データが壊れていないかを自動で確認） |
 
 ## 8. テスト

@@ -1,0 +1,30 @@
+// このファイルは何をするか：
+// Cloudflare Workers（アプリを公開する場所）の設定。公開するときに wrangler というツールが読む。
+// 画面を作るだけなら触らなくてOK。
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "rex-responsebattle",
+	"main": ".open-next/worker.js",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"services": [
+		{
+			// 自分自身を呼ぶための設定（アダプターが使う）。service は上の name と同じにする
+			"binding": "WORKER_SELF_REFERENCE",
+			"service": "rex-responsebattle"
+		}
+	],
+	"vars": {
+		// true のあいだは LLM を呼ばず、ダミーのレスバを返す（料金がかからない）。
+		// 本物の AI を使うときは "false" にして、API キーを `npx wrangler secret put ANTHROPIC_API_KEY` で登録する。
+		// API キーはこのファイルに書かないこと！
+		"USE_MOCK": "true"
+	},
+	"observability": {
+		"enabled": true
+	}
+}

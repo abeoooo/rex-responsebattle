@@ -1,0 +1,11 @@
+# このファイルは何をするか：`npm run preview`（Cloudflare と同じ環境で手元で動かす）ときの環境変数の見本。
+# コピーして .dev.vars という名前で保存して使う（.dev.vars は Git に上げない）。
+# ふだんの開発（npm run dev）では .env.local を使うので、このファイルは要りません。
+
+NEXTJS_ENV=development
+
+# true にすると LLM を呼ばずにダミーのレスバを返す
+USE_MOCK=true
+
+# 本物の AI で試すときだけ、下の行の # を外してキーを書く
+# ANTHROPIC_API_KEY=sk-ant-xxxxxxxx
