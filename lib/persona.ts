@@ -164,3 +164,18 @@ export function personaToText(persona: Persona): string {
 export function cleanPersonaText(value: unknown): string | null {
   return cleanText(value, MAX_PERSONA_TEXT_LENGTH);
 }
+
+/**
+ * レスバの AI に渡す人物メモ。「話し方：〜」の部分は外す（人柄と興味だけ残す）。
+ * 話し方に「ゲームの用語が混ざる」などと書いてあると、AI が IT・ゲームの用語を毎回ねじ込んでしまうため。
+ * 話し方は、性格診断の「口調」に任せる。使えなければ null
+ */
+export function personaForBattle(value: unknown): string | null {
+  const text = cleanPersonaText(value);
+  if (!text) return null;
+  const kept = text
+    .split("／")
+    .map((part) => part.trim())
+    .filter((part) => part !== "" && !part.startsWith("話し方"));
+  return kept.length > 0 ? kept.join(" ／ ") : null;
+}

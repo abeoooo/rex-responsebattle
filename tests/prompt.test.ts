@@ -37,3 +37,7 @@ test("指示文：ふだんの言葉で言い合い、専門用語のたとえ�
     assert.doesNotMatch(prompt, /ゲームにたとえて反論する/);
   }
 });
+
+test("指示文：興味のジャンルの用語やたとえ（バグ・ガチャなど）で話さない（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) assert.match(prompt, /その用語やたとえ（バグ・スペック・ガチャ・アップデートなど）で話さない/);
+});

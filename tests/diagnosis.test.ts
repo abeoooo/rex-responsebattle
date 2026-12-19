@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ARCHETYPES, AXIS_KEYS, answersToAvatar, axisDetails, diagnose, traitRatio } from "../lib/diagnosis.ts";
+import { ARCHETYPES, AXIS_KEYS, RESILIENCE_DESCRIPTIONS, answersToAvatar, axisDetails, diagnose, traitRatio } from "../lib/diagnosis.ts";
 import { ANSWER_CHOICES, questions } from "../data/questions.ts";
 
 // 選択肢の点数
@@ -140,4 +140,9 @@ test("口調の説明は、どんな答え方でも300文字以内（部屋に�
     const avatar = answersToAvatar("x", answers, questions);
     assert.ok(avatar.tone.length <= 300, `口調の説明が ${avatar.tone.length} 文字あります`);
   }
+});
+
+test("打たれ強さ「繊細」：動揺はするが、逃げて終わらない（レスバの AI が撤退させないように）", () => {
+  assert.ok(!RESILIENCE_DESCRIPTIONS.繊細.includes("撤退"));
+  assert.match(RESILIENCE_DESCRIPTIONS.繊細, /言い返すのはやめない/);
 });

@@ -19,19 +19,21 @@ export const MAX_HP = 100;
 export const DAMAGE_SCALE = 0.3;
 
 /**
- * 攻撃側の倍率：論理力・煽り力・ユーモアの合計で決まる（0.6〜1.5）
- * ステータス合計 3 → 0.6、30 → 1.5
+ * 攻撃側の倍率：論理力・煽り力・ユーモアの合計で決まる（0.9〜1.1）
+ * ステータス合計 3 → 0.9、30 → 1.1。
+ * ステータスの差が効きすぎると、診断の結果だけで勝負が決まってしまう（全部1の人は、うまく言い返しても勝てない）ので、
+ * 幅をせまくして、審判の点数（その発言がうまかったか）で勝負が決まるようにしている
  */
 export function attackMultiplier(attacker: Avatar): number {
   const { logic, provoke, humor } = attacker.stats;
-  return 0.5 + (logic + provoke + humor) / 30;
+  return 0.9 + ((logic + provoke + humor - 3) / 27) * 0.2;
 }
 
 /**
- * 防御側のメンタル係数：メンタルが高いほど大きく、ダメージが減る（0.6〜1.5）
+ * 防御側のメンタル係数：メンタルが高いほど大きく、ダメージが減る（0.9〜1.1。メンタル 1 → 0.9、10 → 1.1）
  */
 export function mentalFactor(defender: Avatar): number {
-  return 0.5 + defender.stats.mental / 10;
+  return 0.9 + ((defender.stats.mental - 1) / 9) * 0.2;
 }
 
 /**
