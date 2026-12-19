@@ -368,6 +368,16 @@ export default function BattlePage() {
   );
 
   // タイムラインに出す「レスバ」：最初のつぶやきと「スレッドを表示」だけ（レスはスレッドを開くと見える）
+  // ホームで、自分の1レス目の下に出す「スレッドを表示」（1レス目の投稿そのものは、上の自分の投稿が出している）
+  const threadLink = (
+    <button onClick={() => go({ name: "thread" })} className="flex w-full items-center gap-3 border-b border-[#2f3336] px-4 py-3 text-left active:bg-[#080808]">
+      <span className="flex w-10 justify-center">
+        <span className="h-6 w-6 rounded-full bg-[#333639]" />
+      </span>
+      <span className="text-[15px] text-[#1d9bf0]">スレッドを表示</span>
+    </button>
+  );
+
   const battlePreview = turns.length > 0 && (
     <div className="border-b border-[#2f3336]">
       <ReplyPost {...postProps(0)} thread onClick={() => go({ name: "thread" })} />
@@ -521,14 +531,16 @@ export default function BattlePage() {
               setOpening(text);
             }}
           />
-        ) : turns.length === 0 ? (
+        ) : (
+          // 自分の1レス目は、バトルが始まっても同じ場所に残す（タイムラインの中身を変えない）
           <FillerPost
             post={{ name: avatars[0].name, handle: "@player1", icon: avatars[0].name.slice(0, 1), text: opening, likes: 0 }}
             time="いま"
             postId="my-opening"
             iconColor="bg-[#f4212e]"
           />
-        ) : null}
+        )}
+        {turns.length > 0 && threadLink}
         {error && (
           <div className="flex flex-col items-center gap-3 border-b border-[#2f3336] px-4 py-4 text-sm">
             <p className="text-center text-[#f4212e]">{error}</p>
@@ -538,7 +550,6 @@ export default function BattlePage() {
           </div>
         )}
         {fillerPost(0)}
-        {battlePreview}
         {turns.length === 0 && typing}
         {hackzPost(0)}
         {adPost(0)}
