@@ -7,8 +7,9 @@ import "./globals.css";
 import { GameProvider } from "@/context/GameContext";
 
 export const metadata: Metadata = {
-  title: "AI分身レスバ",
-  description: "診断で生まれたAI分身同士がレスバする！",
+  // ブラウザのタブや、URL を共有したときに出る名前。レスバのことは内緒なので、性格診断に見せる
+  title: "MBTI風 性格診断",
+  description: "質問に答えて、あなたの性格タイプを見つけよう。",
 };
 
 // スマホで拡大されないようにする

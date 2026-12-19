@@ -10,7 +10,7 @@ import { joinRoom, type JoinFailure } from "@/lib/roomStore";
 
 const FAILURE: Record<JoinFailure, { status: number; error: string }> = {
   not_found: { status: 404, error: "部屋が見つかりません" },
-  started: { status: 409, error: "この部屋のバトルは、もう始まっています" },
+  started: { status: 409, error: "この部屋は、もう締め切られました" },
   full: { status: 409, error: "この部屋は満員です" },
 };
 
@@ -25,7 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     body = null;
   }
   const avatar = parseAvatar((body as { avatar?: unknown } | null)?.avatar);
-  if (!avatar) return NextResponse.json({ error: "avatar（分身）の形が正しくありません" }, { status: 400 });
+  if (!avatar) return NextResponse.json({ error: "診断結果（avatar）の形が正しくありません" }, { status: 400 });
 
   try {
     const result = await joinRoom(code, avatar);
