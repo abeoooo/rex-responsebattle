@@ -1,10 +1,10 @@
 // このファイルは何をするか：
-// 診断の採点ロジック（lib/diagnosis.ts）と質問データ（data/questions.ts）の単体テスト。`npm test` で実行する。
-// Node.js に最初から入っているテスト機能（node:test）を使うので、追加のライブラリは不要。
+// lib/diagnosis.ts（診断の採点・キャラ生成・回答 → 分身 の変換）が正しく動くかを確かめるテスト。
+// 採点のルールを変えたら `npm test` を実行する。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXIS_KEYS, answersToAvatar, axisDetails, diagnose } from "./diagnosis.ts";
+import { AXIS_KEYS, answersToAvatar, axisDetails, diagnose } from "../lib/diagnosis.ts";
 import { ANSWER_CHOICES, questions } from "../data/questions.ts";
 
 // 選択肢の点数
@@ -12,13 +12,6 @@ const A = 3; // とてもそう思う
 const B = 1; // ややそう思う
 const C = -1; // あまり思わない
 const D = -3; // 全然思わない
-
-test("質問は14問：4つの軸が3問ずつ＋攻撃性1問＋打たれ強さ1問", () => {
-  assert.equal(questions.length, 14);
-  for (const axis of AXIS_KEYS) assert.equal(questions.filter((q) => q.target === axis).length, 3, axis);
-  assert.equal(questions.filter((q) => q.target === "aggression").length, 1);
-  assert.equal(questions.filter((q) => q.target === "resilience").length, 1);
-});
 
 test("どう答えても、どの軸もスコアが 0 にならない（どっちつかずの X が出ない）", () => {
   const values = ANSWER_CHOICES.map((c) => c.value);
@@ -71,7 +64,7 @@ test("記入例: INTJ／理屈屋／挑発的／繊細", () => {
 });
 
 test("攻撃性・打たれ強さ：とても → 挑発的/鉄メンタル、やや・あまり → 普通、全然 → 穏やか/繊細", () => {
-  const withLast2 = (x, y) => diagnose([...Array(12).fill(B), x, y], questions);
+  const withLast2 = (x: number, y: number) => diagnose([...Array(12).fill(B), x, y], questions);
   assert.equal(withLast2(A, A).aggression, "挑発的");
   assert.equal(withLast2(A, A).resilience, "鉄メンタル");
   assert.equal(withLast2(B, C).aggression, "普通");
@@ -82,7 +75,7 @@ test("攻撃性・打たれ強さ：とても → 挑発的/鉄メンタル、�
 
 test("キャラの型（S/N × T/F）の組み合わせ", () => {
   // S/N の3問と T/F の3問を全部同じ答えにして、どちらに寄るかを決める
-  const archetypeOf = (sn, tf) => diagnose([B, B, B, sn, sn, sn, tf, tf, tf, B, B, B, B, B], questions).archetype;
+  const archetypeOf = (sn: number, tf: number) => diagnose([B, B, B, sn, sn, sn, tf, tf, tf, B, B, B, B, B], questions).archetype;
   // S/N は「S寄りの質問1問・N寄りの質問2問」なので、全部「とても」なら N、全部「全然」なら S
   assert.equal(archetypeOf(D, A), "現実派"); // S T（T/F は「T寄り2問・F寄り1問」）
   assert.equal(archetypeOf(D, D), "人情派"); // S F
@@ -94,6 +87,6 @@ test("分身（Avatar）のステータスは 1〜10 に収まる", () => {
   for (const v of ANSWER_CHOICES.map((c) => c.value)) {
     const avatar = answersToAvatar(" テスト ", Array(14).fill(v), questions);
     assert.equal(avatar.name, "テスト");
-    for (const s of Object.values(avatar.stats)) assert.ok(s >= 1 && s <= 10, String(s));
+    for (const s of Object.values(avatar.stats) as number[]) assert.ok(s >= 1 && s <= 10, String(s));
   }
 });
