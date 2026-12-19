@@ -2,6 +2,7 @@
 // バトル画面（/battle）。/api/battle を呼んでレスバを受け取り、発言を1つずつSNS風の画面に出していく。
 // 画面は押して行き来する（ページは変わらず、この中で切り替える）：
 //   1. ホーム（タイムライン）… おすすめ／フォロー中。レスバの最初のつぶやきが流れてくる。関係ない投稿や広告も混ざる
+//      おすすめには、ほかの人たちの今までのレスバ（/api/battles）も流れる。押すと、そのレスバの言い合いが全部読める
 //   2. スレッド … タイムラインのレスバを押すと開く。ここを開いてから、レスが少しずつ増えていく
 //   3. 投稿の詳細 … スレッドの発言を押すと開く。その発言への返信（次の発言・審判・観客のコメント）が見られる
 //   下のナビゲーションからは、見つける（トレンド入り）・通知・メッセージ（components/SnsPanels.tsx）、
@@ -59,6 +60,7 @@ import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
 import PostActions from "@/components/PostActions";
 import { PostMenuContext, PostMenuSheet, PostMenuButton, fillerCounts, quotesOfPost, repliesOfPost, simpleCounts, type PostMeta } from "@/components/PostMenu";
+import { agoLabel, isSameBattle, type PastBattle } from "@/lib/pastBattles";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const WATCH_POLL_MS = 1000; // スマホが、PC がスレッドを開いたかを見に行く間隔
@@ -111,6 +113,7 @@ type View =
   | { name: "home" }
   | { name: "thread" }
   | { name: "post"; index: number }
+  | { name: "pastThread"; index: number } // ほかの人の今までのレスバ（pastBattles の index 番目）
   | { name: "detail"; post: PostMeta; from?: View } // 観客・一般の人の投稿の詳細（返信が見られる）。from = 開く前の画面（戻る先）
   | { name: "quotes"; post: PostMeta } // その投稿を引用したポスト
   | { name: "explore" }
@@ -143,6 +146,7 @@ const NAV_OF: Record<View["name"], (typeof NAV)[number]["view"]> = {
   home: "home",
   thread: "home",
   post: "home",
+  pastThread: "home",
   detail: "home",
   quotes: "home",
   explore: "explore",
@@ -200,21 +204,14 @@ export default function BattlePage() {
   const router = useRouter();
   const { avatars, opening, battle, loaded, setOpening, setBattle } = useGame();
   const [error, setError] = useState<string | null>(null);
-  // 過去にレスバをしたアカウント（タイムラインに流す）。取れなくても画面は普通に出す
-  const [pastAccounts, setPastAccounts] = useState<{ name: string; type: string; discordName: string | null }[]>([]);
+  // ほかの人たちの今までのレスバ（タイムラインに流す）。取れなくても画面は普通に出す
+  const [pastFetched, setPastFetched] = useState<{ at: number; list: PastBattle[] }>({ at: 0, list: [] });
   useEffect(() => {
-    fetch("/api/rooms/past")
+    fetch("/api/battles")
       .then((res) => (res.ok ? res.json() : []))
-      .then((list) => setPastAccounts(Array.isArray(list) ? list : []))
-      .catch(() => setPastAccounts([]));
+      .then((list) => setPastFetched({ at: Date.now(), list: Array.isArray(list) ? list : [] }))
+      .catch(() => setPastFetched({ at: Date.now(), list: [] }));
   }, []);
-  const pastPosts = pastAccounts.map((p, i) => ({
-    name: p.discordName ?? p.name,
-    handle: `@past_${i}`,
-    icon: p.name.slice(0, 1),
-    text: `${p.type}の分身で、レスバに参加しました。`,
-    likes: 0,
-  }));
   const [shown, setShown] = useState(0); // 表示済みの発言数
   const [view, setView] = useState<View>({ name: "home" }); // いま表示している画面
   const [homeTab, setHomeTab] = useState<HomeTab>("recommend"); // ホームのタブ
@@ -246,7 +243,8 @@ export default function BattlePage() {
       const res = await fetch("/api/battle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatars, opening }),
+        // share … ほかの人のタイムラインに流すために保存するか。見本のバトル（/battle/demo から来たとき）は保存しない
+        body: JSON.stringify({ avatars, opening, share: !new URLSearchParams(window.location.search).has("demo") }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "エラーが発生しました");
@@ -362,6 +360,9 @@ export default function BattlePage() {
   };
 
   if (!avatars) return null;
+
+  // ほかの人たちの今までのレスバ（いま見ている自分のレスバと同じものは出さない）
+  const pastBattles = pastFetched.list.filter((b) => !isSameBattle(b, opening, avatars[0]?.name));
 
   // ===== ここからホーム（打つ前も、打った後も、同じ画面）。バトルが届くまでは、発言はまだ無い =====
   // 古い（レスが足りない）バトルは使わない
@@ -504,6 +505,50 @@ export default function BattlePage() {
       <FillerPost key={`hackz-${k}`} post={HACKZ_POSTS[k]} time={HACKZ_TIMES[k] ?? "11月"} postId={`hackz-${k}`} onProfile={() => openProfile(HACKZ.handle)} />
     ) : null;
   const adPost = (a: number) => <AdPostView key={`ad-${a}`} ad={AD_POSTS[a]} onProfile={() => openProfile(AD_POSTS[a].handle)} />;
+  // ほかの人の今までのレスバ（k 番目）に出た人。@ID はレスバと名前から作る（Discord の ID などは使わない）
+  const pastUser = (k: number, p: number) => {
+    const b = pastBattles[k];
+    const player = b.players[p] ?? { name: "名無し", type: "" };
+    return { name: player.name, handle: `@past_${hashOf(`${p}-${b.id}`)}`, icon: player.name.slice(0, 1), iconImage: player.iconUrl };
+  };
+  // タイムラインに出す、ほかの人の今までのレスバ：1人目の最初のつぶやきと「スレッドを表示」（押すと全部の発言が読める）
+  const pastBattlePost = (k: number) => {
+    const b = pastBattles[k];
+    if (!b) return null;
+    const { iconImage, ...u } = pastUser(k, 0);
+    const open = () => go({ name: "pastThread", index: k });
+    return (
+      <div key={`pb-${b.id}`} onClick={open} className="cursor-pointer border-b border-[#2f3336] active:bg-[#080808] [&>article]:border-b-0">
+        <FillerPost post={{ ...u, text: b.opening, likes: 10 + (hashOf(b.id) % 500) }} time={agoLabel(b.createdAt, pastFetched.at)} iconImage={iconImage} />
+        <p className="flex items-center gap-3 px-4 pb-3">
+          <span className="flex w-10 justify-center">
+            <span className="h-6 w-6 rounded-full bg-[#333639]" />
+          </span>
+          <span className="text-[15px] text-[#1d9bf0]">スレッドを表示</span>
+        </p>
+      </div>
+    );
+  };
+  // ほかの人の今までのレスバの、全部の発言（言い返した相手への返信として出す）
+  const pastThread = (k: number) => {
+    const b = pastBattles[k];
+    if (!b) return null;
+    const time = agoLabel(b.createdAt, pastFetched.at);
+    return b.turns.map((t, i) => {
+      const { iconImage, ...u } = pastUser(k, t.speaker);
+      return (
+        <SimplePost
+          key={`pt-${b.id}-${i}`}
+          {...u}
+          iconImage={iconImage}
+          time={time}
+          replyTo={i === 0 ? undefined : pastUser(k, t.target).handle}
+          text={t.text}
+          likes={5 + (hashOf(`${i}-${b.id}`) % 300)}
+        />
+      );
+    });
+  };
   // 発言 index への審判の返信と、観客の返信（k 番目）
   const judgeReply = (index: number) => {
     const t = turns[index];
@@ -654,25 +699,35 @@ export default function BattlePage() {
         {hackzPost(0)}
         {adPost(0)}
         {last >= 0 && judgePost(last)}
+        {pastBattlePost(0)}
         {fillerPost(1)}
         {hackzPost(1)}
+        {pastBattlePost(1)}
         {fillerPost(2)}
         {fillerPost(3)}
         {adPost(1)}
+        {pastBattlePost(2)}
         {hackzPost(2)}
         {fillerPost(4)}
+        {pastBattlePost(3)}
         {fillerPost(5)}
         {adPost(2)}
+        {pastBattlePost(4)}
         {fillerPost(6)}
         {fillerPost(7)}
+        {pastBattlePost(5)}
         {fillerPost(8)}
         {adPost(3)}
+        {pastBattlePost(6)}
         {fillerPost(9)}
         {fillerPost(10)}
+        {pastBattlePost(7)}
         {fillerPost(11)}
         {adPost(4)}
+        {pastBattlePost(8)}
         {fillerPost(12)}
         {fillerPost(13)}
+        {pastBattlePost(9)}
         {adPost(5)}
         {fillerPost(14)}
         {fillerPost(15)}
@@ -688,9 +743,6 @@ export default function BattlePage() {
         {adPost(7)}
         {adPost(8)}
         {adPost(9)}
-        {pastPosts.map((p, i) => (
-          <FillerPost key={`past-${i}`} post={p} time="過去" postId={`past-${i}`} />
-        ))}
       </>
     ) : (
       // フォロー中：レスバに出た人と審判の投稿だけ
@@ -1108,6 +1160,7 @@ export default function BattlePage() {
             {view.name === "home" && home}
             {view.name === "thread" && thread}
             {view.name === "post" && postDetail(view.index)}
+            {view.name === "pastThread" && pastThread(view.index)}
             {view.name === "detail" && detailPage(view.post)}
             {view.name === "quotes" && quotesPage(view.post)}
             {view.name === "explore" && <ExplorePanel players={players} battlePosts={turns.length} onTrend={openSearch} onProfile={openProfile} />}

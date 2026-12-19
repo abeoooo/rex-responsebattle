@@ -93,7 +93,7 @@ export default function BattleDemoPage() {
     setBattle(null); // 前のバトル結果を消して、新しくレスバを作らせる
     setOpening(null); // 前の1レス目も消す（投稿するまでレスバは始まらない）
     setAvatars(DEMO_AVATARS.slice(0, playersFromUrl()));
-    router.replace("/battle");
+    router.replace("/battle?demo=1"); // demo=1 … 見本なので、ほかの人のタイムラインに流さない
   }, [loaded, setAvatars, setBattle, setOpening, router]);
 
   return (
