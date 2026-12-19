@@ -12,7 +12,6 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useGame } from "@/context/GameContext";
-import { STAT_LABELS } from "@/data/questions";
 import { createRoom, fetchRoom, startRoom } from "@/lib/roomClient";
 import { MIN_PLAYERS_TO_START, canStart, pickFighters, type Participant, type Room } from "@/lib/roomRules";
 import type { Stats } from "@/types";
@@ -21,6 +20,8 @@ const POLL_INTERVAL_MS = 2000; // 参加者の一覧を更新する間隔
 const HOST_ROOM_KEY = "rex-host-room-code"; // 再読み込みしても同じ部屋を使えるように、部屋コードを覚えておく
 const QR_SIZE_PX = 320; // QR コードの大きさ。会場の後ろの席からでも読めるように大きめにする
 
+// ステータスの表示名
+const STAT_LABELS: Record<keyof Stats, string> = { logic: "論理力", provoke: "煽り力", mental: "メンタル", humor: "ユーモア" };
 const STAT_KEYS = Object.keys(STAT_LABELS) as (keyof Stats)[];
 const SLOT_COLORS = ["bg-rose-500", "bg-sky-500", "bg-emerald-500", "bg-amber-500"]; // 参加者ごとの色
 

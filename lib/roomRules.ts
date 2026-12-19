@@ -3,7 +3,7 @@
 // 部屋 = PC の待機画面に出る QR を読んだ人たちが集まる場所。
 // データベースには触らない、計算だけのファイル。データベースを使う処理は lib/roomStore.ts にある。
 
-import type { Avatar, Stats } from "@/types";
+import type { Avatar, AxisScores, Profile, Stats } from "@/types";
 
 /** 1つの部屋に入れる人数の上限 */
 export const MAX_PLAYERS = 4;
@@ -51,23 +51,70 @@ export function normalizeRoomCode(input: unknown): string | null {
 }
 
 const STAT_KEYS: (keyof Stats)[] = ["logic", "provoke", "mental", "humor"];
+const AXIS_KEYS: (keyof AxisScores)[] = ["EI", "SN", "TF", "JP"];
+
+// 文字数などの上限。診断が作る値より大きめにしてある（診断の文言を変えても、すぐには引っかからないように）
 const MAX_NAME_LENGTH = 20;
 const MAX_TYPE_LENGTH = 30;
-const MAX_TONE_LENGTH = 120;
+const MAX_TONE_LENGTH = 300; // 口調の説明は LLM に渡すので、長すぎるものは受け取らない
+const MAX_LABEL_LENGTH = 30; // タイプ名・キャラの型・攻撃性・打たれ強さ
+const MAX_LIST_ITEMS = 8; // 戦い方・弱点の個数
+const MAX_LIST_TEXT_LENGTH = 80; // 戦い方・弱点の1つ分の文字数
+const MAX_AXIS_SCORE = 99;
+
+const isShortText = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
+
+/** 文字列のリストかをチェックする（戦い方・弱点） */
+function parseTextList(input: unknown): string[] | null {
+  if (!Array.isArray(input) || input.length > MAX_LIST_ITEMS) return null;
+  return input.every((item) => isShortText(item, MAX_LIST_TEXT_LENGTH)) ? [...input] : null;
+}
+
+/** 診断結果（profile）の形をチェックする。おかしければ null */
+function parseProfile(input: unknown): Profile | null {
+  if (typeof input !== "object" || input === null) return null;
+  const { type, scores, archetype, aggression, resilience, fightingStyle, weaknesses } = input as Record<string, unknown>;
+
+  if (![type, archetype, aggression, resilience].every((value) => isShortText(value, MAX_LABEL_LENGTH))) return null;
+
+  if (typeof scores !== "object" || scores === null) return null;
+  const rawScores = scores as Record<string, unknown>;
+  const cleanScores = {} as AxisScores;
+  for (const key of AXIS_KEYS) {
+    const value = rawScores[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || Math.abs(value) > MAX_AXIS_SCORE) return null;
+    cleanScores[key] = value;
+  }
+
+  const cleanStyle = parseTextList(fightingStyle);
+  const cleanWeaknesses = parseTextList(weaknesses);
+  if (!cleanStyle || !cleanWeaknesses) return null;
+
+  return {
+    type: type as string,
+    scores: cleanScores,
+    archetype: archetype as string,
+    // 言葉の中身（「挑発的」など）は診断側で決めるので、ここでは文字数だけを見る
+    aggression: aggression as Profile["aggression"],
+    resilience: resilience as Profile["resilience"],
+    fightingStyle: cleanStyle,
+    weaknesses: cleanWeaknesses,
+  };
+}
 
 /**
  * スマホから送られてきたデータが、正しい分身の形かをチェックする。
  * 正しければ分身を返し、おかしければ null を返す。
- * （誰でも送れるデータなので、長すぎる文字や範囲外の数字をここで弾く）
+ * （誰でも送れるデータなので、長すぎる文字や範囲外の数字をここで弾く。知らない項目は捨てる）
  */
 export function parseAvatar(input: unknown): Avatar | null {
   if (typeof input !== "object" || input === null) return null;
-  const { name, type, tone, stats } = input as Record<string, unknown>;
+  const { name, type, tone, stats, profile } = input as Record<string, unknown>;
 
-  if (typeof name !== "string" || typeof type !== "string" || typeof tone !== "string") return null;
+  if (typeof name !== "string") return null;
   const trimmedName = name.trim();
   if (trimmedName === "" || trimmedName.length > MAX_NAME_LENGTH) return null;
-  if (type.length > MAX_TYPE_LENGTH || tone.length > MAX_TONE_LENGTH) return null;
+  if (!isShortText(type, MAX_TYPE_LENGTH) || !isShortText(tone, MAX_TONE_LENGTH)) return null;
 
   if (typeof stats !== "object" || stats === null) return null;
   const rawStats = stats as Record<string, unknown>;
@@ -78,7 +125,10 @@ export function parseAvatar(input: unknown): Avatar | null {
     cleanStats[key] = value;
   }
 
-  return { name: trimmedName, type, tone, stats: cleanStats };
+  const cleanProfile = parseProfile(profile);
+  if (!cleanProfile) return null;
+
+  return { name: trimmedName, type, tone, stats: cleanStats, profile: cleanProfile };
 }
 
 /** バトルを始められる状態か（待機中で、必要な人数がそろっている） */

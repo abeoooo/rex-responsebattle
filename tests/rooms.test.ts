@@ -15,6 +15,8 @@ import {
   type Participant,
   type Room,
 } from "../lib/roomRules.ts";
+import { questions } from "../data/questions.ts";
+import { answersToAvatar } from "../lib/diagnosis.ts";
 import { makeAvatar } from "./helpers.ts";
 
 const makeParticipants = (count: number): Participant[] =>
@@ -73,7 +75,29 @@ test("分身のチェック：名前が空・長すぎる分身は通さない",
 });
 
 test("分身のチェック：口調（tone）が長すぎる分身は通さない", () => {
-  assert.equal(parseAvatar({ ...makeAvatar(), tone: "あ".repeat(121) }), null);
+  assert.equal(parseAvatar({ ...makeAvatar(), tone: "あ".repeat(301) }), null);
+});
+
+test("分身のチェック：診断が作った分身は、どの回答でも通る", () => {
+  // 全部同じ回答の4通りと、交互に答えたパターンを試す
+  const patterns = [3, 1, -1, -3].map((value) => questions.map(() => value));
+  patterns.push(questions.map((_, i) => (i % 2 === 0 ? 3 : -3)));
+  patterns.push(questions.map((_, i) => (i % 2 === 0 ? -3 : 3)));
+  for (const answers of patterns) {
+    const avatar = answersToAvatar("たろう", answers, questions);
+    assert.deepEqual(parseAvatar(avatar), avatar, "診断の結果が部屋に送れません。lib/roomRules.ts の上限（文字数など）を確認してください");
+  }
+});
+
+test("分身のチェック：診断結果（profile）がない・形がおかしい分身は通さない", () => {
+  const base = makeAvatar();
+  const { profile, ...withoutProfile } = base;
+  assert.equal(parseAvatar(withoutProfile), null);
+  assert.equal(parseAvatar({ ...base, profile: { ...profile, scores: { EI: 1, SN: 1, TF: 1 } } }), null); // JP がない
+  assert.equal(parseAvatar({ ...base, profile: { ...profile, scores: { ...profile.scores, EI: "1" } } }), null);
+  assert.equal(parseAvatar({ ...base, profile: { ...profile, archetype: "あ".repeat(31) } }), null);
+  assert.equal(parseAvatar({ ...base, profile: { ...profile, weaknesses: "弱点" } }), null); // リストではない
+  assert.equal(parseAvatar({ ...base, profile: { ...profile, fightingStyle: Array(9).fill("攻める") } }), null); // 多すぎる
 });
 
 test("分身のチェック：ステータスが 1〜10 の整数でない分身は通さない", () => {
