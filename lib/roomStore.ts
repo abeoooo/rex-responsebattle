@@ -2,9 +2,10 @@
 // 「部屋」をデータベースに保存したり、読み出したりする。サーバー側（app/api/）からだけ使う。
 // データベースは Cloudflare の D1。`npm run dev` のときは、PC の中に自動でお試し用のデータベースができる。
 //
-// 表（テーブル）は2つ：
+// 表（テーブル）は3つ：
 //   rooms        … 部屋。部屋コードと状態（waiting / started）
 //   participants … 参加者。どの部屋に、どの分身で参加したか（Discord でログインした人は、その ID・名前・アイコンも）
+//   profiles     … Discord でログインした人の、性格を推測する材料（読み書きは lib/profileStore.ts）
 // ※ 前に使っていた settings の表と、rooms の invite_url の列がデータベースに残っているが、いまは使っていない
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
@@ -20,13 +21,13 @@ import {
 } from "@/lib/roomRules";
 
 // ---- D1（データベース）の型。使う機能だけを書いている ----
-type D1Statement = {
+export type D1Statement = {
   bind(...values: unknown[]): D1Statement;
   run(): Promise<{ meta: { changes: number } }>;
   first<T>(): Promise<T | null>;
   all<T>(): Promise<{ results: T[] }>;
 };
-type D1 = {
+export type D1 = {
   prepare(sql: string): D1Statement;
   batch(statements: D1Statement[]): Promise<unknown>;
 };
@@ -34,7 +35,8 @@ type D1 = {
 // 表がまだなければ作る。サーバーが起動してから最初の1回だけ実行する
 let schemaReady = false;
 
-async function getDb(): Promise<D1> {
+/** データベースを使えるようにして返す（表がなければ作る）。lib/profileStore.ts からも使う */
+export async function getDb(): Promise<D1> {
   const env = getCloudflareContext().env as unknown as { DB?: D1 };
   if (!env.DB) throw new Error("データベース（DB）が設定されていません。wrangler.jsonc の d1_databases を確認してください");
   const db = env.DB;
@@ -57,6 +59,13 @@ async function getDb(): Promise<D1> {
         )`,
       ),
       db.prepare(`CREATE INDEX IF NOT EXISTS participants_room ON participants (room_code, joined_at)`),
+      db.prepare(
+        `CREATE TABLE IF NOT EXISTS profiles (
+          discord_id TEXT PRIMARY KEY,
+          hints TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`,
+      ),
     ]);
 
     // あとから足した列。前に作った表には無いので、無いときだけ足す

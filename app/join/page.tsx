@@ -105,7 +105,7 @@ export default function JoinPage() {
               <p className="leading-relaxed text-zinc-300">
                 診断の結果に、名前とアイコンを表示します。
                 <br />
-                それ以外の情報は使いません。
+                プロフィールの情報は、診断の参考にします。
               </p>
               {loginFailed && <p className="text-sm font-bold text-rose-300">ログインできませんでした。もう一度お試しください。</p>}
               {/* ふつうのリンクにしている。スマホでは Discord のアプリを開くリンク、PC ではブラウザのログイン画面のリンク */}
