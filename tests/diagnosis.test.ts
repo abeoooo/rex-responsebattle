@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXIS_KEYS, answersToAvatar, axisDetails, diagnose, traitRatio } from "../lib/diagnosis.ts";
+import { ARCHETYPES, AXIS_KEYS, answersToAvatar, axisDetails, diagnose, traitRatio } from "../lib/diagnosis.ts";
 import { ANSWER_CHOICES, questions } from "../data/questions.ts";
 
 // 選択肢の点数
@@ -120,5 +120,24 @@ test("分身（Avatar）のステータスは 1〜10 に収まる", () => {
     const avatar = answersToAvatar(" テスト ", Array(questions.length).fill(v), questions);
     assert.equal(avatar.name, "テスト");
     for (const s of Object.values(avatar.stats) as number[]) assert.ok(s >= 1 && s <= 10, String(s));
+  }
+});
+
+test("人情派：レスバの AI には言い合い方（battle）を渡し、画面に出す短い説明は変えない", () => {
+  // S・F 寄りに強く答えた人 = 人情派
+  const sign: Record<string, number> = { EI: -1, SN: 1, TF: -1, JP: 1, aggression: -1, resilience: -1 };
+  const avatar = answersToAvatar("x", questions.map((q) => 3 * (sign[q.target] ?? 1) * q.direction), questions);
+  assert.equal(avatar.type, "人情派タイプ");
+  assert.ok(avatar.tone.includes(ARCHETYPES.SF.battle!), "口調に人情派の言い合い方が入っていません");
+  assert.equal(ARCHETYPES.SF.description, "親しみやすく、多数派を味方にする");
+  assert.ok(!/レスバ|言い方きつく/.test(ARCHETYPES.SF.description), "画面に出す説明に、レスバのことが入っています");
+});
+
+test("口調の説明は、どんな答え方でも300文字以内（部屋に参加するときのチェックを通る）", () => {
+  const values = [-3, -1, 1, 3];
+  for (const v1 of values) for (const v2 of values) for (const v3 of values) {
+    const answers = questions.map((_, i) => [v1, v2, v3][i % 3]);
+    const avatar = answersToAvatar("x", answers, questions);
+    assert.ok(avatar.tone.length <= 300, `口調の説明が ${avatar.tone.length} 文字あります`);
   }
 });
