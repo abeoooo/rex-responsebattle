@@ -8,7 +8,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_HP, attackMultiplier, calcDamage, decideWinner, finalHp, hpTimeline, mentalFactor, opponentOf, pickTarget, ranking, speakerAt } from "../lib/battle.ts";
+import { DAMAGE_SCALE, MAX_HP, attackMultiplier, calcDamage, decideWinner, finalHp, hpTimeline, mentalFactor, opponentOf, pickTarget, ranking, speakerAt } from "../lib/battle.ts";
+import { ROUNDS } from "../lib/prompt.ts";
 import { makeAvatar, makeTurn } from "./helpers.ts";
 
 // 小数の計算はわずかにずれることがあるので、「ほぼ同じ」なら OK とする
@@ -35,10 +36,19 @@ test("メンタル係数：メンタル1なら 0.6、10なら 1.5", () => {
 
 // ===== ダメージ計算 =====
 
-test("ダメージ：ステータスが全部5同士なら、審判の点数の合計がそのままダメージになる", () => {
-  // 攻撃倍率 = 0.5 + 15/30 = 1.0、メンタル係数 = 0.5 + 5/10 = 1.0
+test("ダメージ：ステータスが全部5同士なら、審判の点数の合計 × DAMAGE_SCALE がダメージになる", () => {
+  // 攻撃倍率 = 0.5 + 15/30 = 1.0、メンタル係数 = 0.5 + 5/10 = 1.0 → 18 × 0.3 = 5.4 → 5
   const damage = calcDamage({ logic: 5, counter: 6, fun: 7 }, makeAvatar(), makeAvatar());
-  assert.equal(damage, 18);
+  assert.equal(damage, Math.round(18 * DAMAGE_SCALE));
+});
+
+test("ダメージ：ふつうの強さ同士なら、20発言（1人10回言い返される）が終わっても、HPが残る（バランスの確認）", () => {
+  // AI の審判は、だいたい 5〜7 点を付ける。少し高めの 7 点ずつで確かめる
+  const turns = Array.from({ length: ROUNDS * 2 }, (_, i) => ({
+    ...makeTurn((i % 2) as 0 | 1, 0),
+    damage: calcDamage({ logic: 7, counter: 7, fun: 7 }, makeAvatar(), makeAvatar()),
+  }));
+  for (const hp of finalHp(turns)) assert.ok(hp > 0, `HP が ${hp} まで減って、引き分けになりやすくなっています`);
 });
 
 test("ダメージ：点数が全部0ならダメージも0", () => {
