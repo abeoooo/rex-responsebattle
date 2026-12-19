@@ -9,7 +9,6 @@ import {
   COMMAND_NAME,
   COMMAND_OPTION_CODE,
   buttonTarget,
-  channelUrl,
   commandRoomCode,
   ephemeralReply,
   interactionUser,
@@ -94,12 +93,6 @@ test("押した人：サーバーのニックネームがあれば、それを�
   assert.deepEqual(interactionUser({ member: { nick: null, user } }), user);
   assert.deepEqual(interactionUser({ user }), user); // サーバーの外（DM など）
   assert.equal(interactionUser({}), null);
-});
-
-test("チャンネルの URL：サーバーとチャンネルの番号から作る。番号がおかしければ作らない", () => {
-  assert.equal(channelUrl({ guild_id: "111", channel_id: "222" }), "https://discord.com/channels/111/222");
-  assert.equal(channelUrl({ guild_id: "111" }), null);
-  assert.equal(channelUrl({ guild_id: "111/../x", channel_id: "222" }), null);
 });
 
 // ===== Discord への返事 =====

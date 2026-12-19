@@ -78,8 +78,7 @@ export default function HostPage() {
   // Discord のチャンネルに入口のボタンを出したあとは、そのチャンネルを開く URL にする
   // （スマホで読むと Discord のアプリが開き、ボタンを押すだけで、名前とアイコン付きで参加できる）。
   // 出す前は、このサイトの入口（/join）の URL。
-  const inviteUrl = room?.inviteUrl ?? null;
-  const qrUrl = inviteUrl ?? joinUrl;
+  const qrUrl = joinUrl;
 
   // QR コードにする URL が決まったら（変わったら）、QR コードを描く
   useEffect(() => {
@@ -140,7 +139,7 @@ export default function HostPage() {
       <div className="grid flex-1 grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         {/* 左：スマホ用の入口 */}
         <section className="flex flex-col items-center justify-center gap-5 rounded-3xl border border-zinc-800 bg-zinc-900 p-8 text-center">
-          <p className="text-xl font-bold">{inviteUrl ? "スマホで読み取って、Discord のボタンを押そう" : "スマホで読み取って診断しよう"}</p>
+          <p className="text-xl font-bold">スマホで読み取って診断しよう</p>
           {/* QR コード。黒い画面の上でも読めるように、白い枠の中に描く */}
           <div className="rounded-2xl bg-white p-2">
             <canvas ref={qrCanvas} width={QR_SIZE_PX} height={QR_SIZE_PX} aria-label="参加用の QR コード" />
@@ -149,11 +148,7 @@ export default function HostPage() {
             <p className="text-sm text-zinc-500">部屋コード</p>
             <p className="font-mono text-6xl font-black tracking-[0.2em]">{room?.code ?? "····"}</p>
           </div>
-          {inviteUrl ? (
-            <p className="text-sm text-zinc-400">Discord のチャンネルが開きます</p>
-          ) : (
-            <p className="font-mono text-sm break-all text-zinc-400">{joinUrl}</p>
-          )}
+          <p className="font-mono text-sm break-all text-zinc-400">{joinUrl}</p>
         </section>
 
         {/* 右：参加者の一覧（空いている席は点線で表示） */}
