@@ -3,6 +3,7 @@
 // 昔ながらの文字だけの掲示板のように、白っぽい背景に黒い文字で出す。
 // 1行目に「レス番号 ：名前 ◆タイプ ：日時 ID」、その下に本文を少し右に下げて出す。
 // 本文の「>>3」のような返信は、青い下線付きの文字にする。
+// 住人にアイコン（Discord の画像）があるときは、名前の前に小さく出す（レスバのスレッドの人たち）。
 
 import type { Resident } from "@/data/thread";
 
@@ -47,7 +48,13 @@ export default function ThreadPost({ no, resident, text, postedAt }: Props) {
     <article className="space-y-1 transition duration-500 starting:opacity-0">
       {/* 1行目：レス番号 ：名前 ◆タイプ ：日時 ID（画面が狭いと折り返す） */}
       <p className="text-sm">
-        {no} ：<span className="font-bold text-green-700">{resident.name}</span>
+        {no} ：
+        {resident.iconUrl && (
+          // Discord のアイコン。小さい画像なので、Next.js の画像の仕組み（next/image）は使わず、そのまま表示する
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={resident.iconUrl} alt="" width={20} height={20} className="mr-1 inline-block size-5 rounded-full align-text-bottom" />
+        )}
+        <span className="font-bold text-green-700">{resident.name}</span>
         <span className="text-green-700"> ◆{resident.type}</span>
         {resident.isMine && <span className="font-bold text-red-600">（あなた）</span>} ：{formatDate(postedAt)} ID:
         {resident.id}

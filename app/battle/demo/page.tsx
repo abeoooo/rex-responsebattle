@@ -92,7 +92,7 @@ export default function BattleDemoPage() {
     done.current = true;
     setBattle(null); // 前のバトル結果を消して、新しくレスバを作らせる
     setAvatars(DEMO_AVATARS.slice(0, playersFromUrl()));
-    router.replace("/battle");
+    router.replace("/battle?demo=1"); // demo=1 … 見本なので、掲示板にはスレッドを立てない
   }, [loaded, setAvatars, setBattle, router]);
 
   return (
