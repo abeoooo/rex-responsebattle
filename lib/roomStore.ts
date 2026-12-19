@@ -2,10 +2,10 @@
 // 「部屋」をデータベースに保存したり、読み出したりする。サーバー側（app/api/）からだけ使う。
 // データベースは Cloudflare の D1。`npm run dev` のときは、PC の中に自動でお試し用のデータベースができる。
 //
-// 表（テーブル）は3つ：
+// 表（テーブル）は2つ：
 //   rooms        … 部屋。部屋コードと状態（waiting / started）
 //   participants … 参加者。どの部屋に、どの分身で参加したか（Discord でログインした人は、その ID・名前・アイコンも）
-//   settings     … アプリ全体で1つだけ覚えておく値（いまは、Discord の入口のチャンネルの URL だけ）
+// ※ 前に使っていた settings の表と、rooms の invite_url の列がデータベースに残っているが、いまは使っていない
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Avatar } from "@/types";
@@ -57,7 +57,6 @@ async function getDb(): Promise<D1> {
         )`,
       ),
       db.prepare(`CREATE INDEX IF NOT EXISTS participants_room ON participants (room_code, joined_at)`),
-      db.prepare(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`),
     ]);
 
     // あとから足した列。前に作った表には無いので、無いときだけ足す
@@ -68,24 +67,14 @@ async function getDb(): Promise<D1> {
     if (!has("discord_id")) await db.prepare(`ALTER TABLE participants ADD COLUMN discord_id TEXT`).run();
     if (!has("user")) await db.prepare(`ALTER TABLE participants ADD COLUMN user TEXT`).run();
 
-    //   invite_url … その部屋だけの入口のボタンを出した、Discord のチャンネルの URL（部屋の表に足した列）
-    const { results: roomColumns } = await db.prepare(`SELECT name FROM pragma_table_info('rooms')`).all<{ name: string }>();
-    if (!roomColumns.some((column) => column.name === "invite_url")) {
-      await db.prepare(`ALTER TABLE rooms ADD COLUMN invite_url TEXT`).run();
-    }
-
     schemaReady = true;
   }
   return db;
 }
 
-/** settings の表で、Discord の入口のチャンネルの URL を入れておく場所の名前 */
-const SETTING_INVITE_URL = "invite_url";
-
 /** 新しい部屋を作る */
 export async function createRoom(): Promise<Room> {
   const db = await getDb();
-  const entry = await db.prepare(`SELECT value FROM settings WHERE key = ?`).bind(SETTING_INVITE_URL).first<{ value: string }>();
   // 部屋コードがたまたま重なったら、作り直す（5回まで）
   for (let i = 0; i < 5; i++) {
     const code = generateRoomCode();
@@ -94,7 +83,7 @@ export async function createRoom(): Promise<Room> {
       .bind(code, Date.now())
       .run();
     if (result.meta.changes === 1) {
-      return { code, status: "waiting", maxPlayers: MAX_PLAYERS, participants: [], inviteUrl: entry?.value ?? null };
+      return { code, status: "waiting", maxPlayers: MAX_PLAYERS, participants: [] };
     }
   }
   throw new Error("部屋コードを作れませんでした");
@@ -104,13 +93,9 @@ export async function createRoom(): Promise<Room> {
 export async function getRoom(code: string): Promise<Room | null> {
   const db = await getDb();
   const room = await db
-    // 入口の URL は、その部屋だけのものがあればそれを、なければアプリ全体で覚えているものを使う
-    .prepare(
-      `SELECT code, status, COALESCE(invite_url, (SELECT value FROM settings WHERE key = ?)) AS invite_url
-       FROM rooms WHERE code = ?`,
-    )
-    .bind(SETTING_INVITE_URL, code)
-    .first<{ code: string; status: RoomStatus; invite_url: string | null }>();
+    .prepare(`SELECT code, status FROM rooms WHERE code = ?`)
+    .bind(code)
+    .first<{ code: string; status: RoomStatus }>();
   if (!room) return null;
 
   const { results } = await db
@@ -124,25 +109,10 @@ export async function getRoom(code: string): Promise<Room | null> {
     joinedAt: row.joined_at,
     user: row.user ? (JSON.parse(row.user) as RoomUser) : null,
   }));
-  return { code: room.code, status: room.status, maxPlayers: MAX_PLAYERS, participants, inviteUrl: room.invite_url };
+  return { code: room.code, status: room.status, maxPlayers: MAX_PLAYERS, participants };
 }
 
-/** その部屋にだけ、Discord のチャンネルの URL を覚えさせる（その部屋の待機画面の QR が、その URL に変わる） */
-export async function setRoomInviteUrl(code: string, inviteUrl: string): Promise<void> {
-  const db = await getDb();
-  await db.prepare(`UPDATE rooms SET invite_url = ? WHERE code = ?`).bind(inviteUrl, code).run();
-}
-
-/**
- * アプリ全体で、Discord の入口のチャンネルの URL を覚える。
- * これ以降、どの部屋の待機画面でも、QR がそのチャンネルを開くものになる（部屋ごとにコマンドを打たなくてよい）。
- */
-export async function setDefaultInviteUrl(inviteUrl: string): Promise<void> {
-  const db = await getDb();
-  await db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`).bind(SETTING_INVITE_URL, inviteUrl).run();
-}
-
-/** いま受付中の、いちばん新しい部屋のコード。なければ null（いつでも使えるボタンが押されたときの行き先） */
+/** いま受付中の、いちばん新しい部屋のコード。なければ null（Discord の、いつでも使えるボタンが押されたときの行き先） */
 export async function findLatestWaitingRoomCode(): Promise<string | null> {
   const db = await getDb();
   const room = await db

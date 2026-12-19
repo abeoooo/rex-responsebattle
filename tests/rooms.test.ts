@@ -27,7 +27,6 @@ const makeRoom = (count: number, status: Room["status"] = "waiting"): Room => ({
   status,
   maxPlayers: MAX_PLAYERS,
   participants: makeParticipants(count),
-  inviteUrl: null,
 });
 
 // ===== 部屋コード =====

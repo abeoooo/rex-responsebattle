@@ -6,7 +6,7 @@
 //
 // 流れ：
 //   1. 司会の人が、Discord のチャンネルで「/タイプ診断」と打つ（最初に1回だけ）
-//   2. そのチャンネルに「診断を始める」ボタン付きのメッセージが出る。PC の QR は、そのチャンネルを開くものになる
+//   2. そのチャンネルに「診断を始める」ボタン付きのメッセージが出る
 //   3. 参加者がボタンを押すと、その人にだけ見える返事で「診断へ進む」リンクが届く
 //   4. リンクを開くと、Discord の名前とアイコンが入った状態で診断が始まる（パスワードの入力は要らない）
 //
@@ -135,16 +135,6 @@ export function interactionUser(interaction: unknown): unknown {
   if (!user) return null;
   const nick = typeof member?.nick === "string" && member.nick.trim() !== "" ? member.nick : null;
   return nick ? { ...user, global_name: nick } : user;
-}
-
-/** コマンドが打たれたチャンネルを開く URL（QR コードにする。スマホでは Discord のアプリが開く） */
-export function channelUrl(interaction: unknown): string | null {
-  const root = asObject(interaction);
-  const guildId = root?.guild_id;
-  const channelId = root?.channel_id;
-  if (typeof guildId !== "string" || typeof channelId !== "string") return null;
-  if (!/^\d+$/.test(guildId) || !/^\d+$/.test(channelId)) return null;
-  return `https://discord.com/channels/${guildId}/${channelId}`;
 }
 
 // ===== Discord への返事を作る =====
