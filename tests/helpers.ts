@@ -24,7 +24,8 @@ export function makeAvatar(stats: Partial<Stats> = {}): Avatar {
   };
 }
 
-/** 「speaker が相手に damage を与えた」という発言を作る */
-export function makeTurn(speaker: PlayerIndex, damage: number): Turn {
-  return { speaker, damage, text: "テスト発言", comment: "", scores: { logic: 0, counter: 0, fun: 0 } };
+/** 「speaker が target に damage を与えた」という発言を作る。target を省くと、1対1の相手（0 ⇔ 1） */
+export function makeTurn(speaker: PlayerIndex, damage: number, target?: PlayerIndex): Turn {
+  const to = target ?? (speaker === 0 ? 1 : 0);
+  return { speaker, target: to, damage, text: "テスト発言", comment: "", scores: { logic: 0, counter: 0, fun: 0 } };
 }

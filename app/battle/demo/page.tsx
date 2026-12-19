@@ -1,6 +1,7 @@
 // このファイルは何をするか：
 // バトル画面の見た目を確認するためのページ（/battle/demo）。
-// 診断をしなくても、見本の分身2体をセットして、すぐにバトル画面（/battle）へ進む。
+// 診断をしなくても、見本の分身をセットして、すぐにバトル画面（/battle）へ進む。
+// ふつうは2体（1対1）。/battle/demo?players=3 や ?players=4 で開くと、3〜4体の乱戦になる。
 // スマホから部屋に分身を送る仕組みができるまでの、開発用の近道。
 
 "use client";
@@ -11,8 +12,8 @@ import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import type { Avatar } from "@/types";
 
-// 見本の分身2体
-const DEMO_AVATARS: [Avatar, Avatar] = [
+// 見本の分身（先頭から、指定した人数ぶん使う）
+const DEMO_AVATARS: Avatar[] = [
   {
     name: "たろう",
     type: "理屈屋タイプ",
@@ -43,7 +44,43 @@ const DEMO_AVATARS: [Avatar, Avatar] = [
       weaknesses: ["理詰めに弱い"],
     },
   },
+  {
+    name: "じろう",
+    type: "仕切り屋タイプ",
+    tone: "はきはきした体育会系。結論を急かし、正論で押し切る",
+    stats: { logic: 6, provoke: 6, mental: 7, humor: 4 },
+    profile: {
+      type: "ESTJ",
+      scores: { EI: 5, SN: -6, TF: 5, JP: 7 },
+      archetype: "仕切り屋",
+      aggression: "挑発的",
+      resilience: "鉄メンタル",
+      fightingStyle: ["結論を急かす"],
+      weaknesses: ["想定外の話に弱い"],
+    },
+  },
+  {
+    name: "さくら",
+    type: "やさしい皮肉屋タイプ",
+    tone: "ふんわりした話し方で、さらっと毒を混ぜる",
+    stats: { logic: 5, provoke: 6, mental: 4, humor: 7 },
+    profile: {
+      type: "INFP",
+      scores: { EI: -6, SN: 5, TF: -7, JP: -3 },
+      archetype: "夢見る詩人",
+      aggression: "穏やか",
+      resilience: "繊細",
+      fightingStyle: ["やさしく刺す"],
+      weaknesses: ["強く言われると引く"],
+    },
+  },
 ];
+
+/** URL の ?players= から人数を読む（2〜4。なければ 2） */
+function playersFromUrl(): number {
+  const n = Number(new URLSearchParams(window.location.search).get("players"));
+  return Number.isInteger(n) && n >= 2 && n <= DEMO_AVATARS.length ? n : 2;
+}
 
 export default function BattleDemoPage() {
   const router = useRouter();
@@ -54,7 +91,7 @@ export default function BattleDemoPage() {
     if (!loaded || done.current) return;
     done.current = true;
     setBattle(null); // 前のバトル結果を消して、新しくレスバを作らせる
-    setAvatars(DEMO_AVATARS);
+    setAvatars(DEMO_AVATARS.slice(0, playersFromUrl()));
     router.replace("/battle");
   }, [loaded, setAvatars, setBattle, router]);
 

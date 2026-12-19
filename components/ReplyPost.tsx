@@ -10,6 +10,7 @@
 import type { MouseEvent } from "react";
 import PostActions from "@/components/PostActions";
 import UserIcon from "@/components/UserIcon";
+import { PLAYER_BG, type PlayerColor } from "@/lib/players";
 
 type Props = {
   name: string; // 発言した分身の名前
@@ -17,7 +18,7 @@ type Props = {
   time: string; // 投稿からの時間（例：「今」「6秒」）
   replyTo: string | null; // 返信先の @ID（なければ null）
   text: string; // 発言内容
-  color: "red" | "blue"; // アイコンの色（プレイヤー1 = 赤、プレイヤー2 = 青）
+  color: PlayerColor; // アイコンの色（プレイヤー1 = 赤、2 = 青、3 = 緑、4 = 紫）
   damage: number; // この発言で相手に与えたダメージ（リポスト数として出す）
   total: number; // 審判の点数の合計（0〜30。いいね数・表示回数を作るのに使う）
   replies: number; // この発言への返信の数
@@ -31,7 +32,7 @@ type Props = {
 };
 
 export default function ReplyPost({ name, handle, time, replyTo, text, color, damage, total, replies, thread, judge, onClick, onProfile, postId, fullLikes, growth = 1 }: Props) {
-  const iconColor = color === "red" ? "bg-[#f4212e]" : "bg-[#1d9bf0]";
+  const iconColor = PLAYER_BG[color];
   const likes = Math.round((fullLikes ?? total * 13) * growth);
   // アイコン・名前を押したら、投稿全体の onClick は動かさずにプロフィールを開く
   const openProfile = onProfile

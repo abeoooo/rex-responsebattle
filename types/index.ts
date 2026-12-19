@@ -50,8 +50,8 @@ export type Avatar = {
   persona?: string;
 };
 
-/** プレイヤー番号。0 = プレイヤー1、1 = プレイヤー2 */
-export type PlayerIndex = 0 | 1;
+/** プレイヤー番号。0 = プレイヤー1、1 = プレイヤー2、2 = プレイヤー3、3 = プレイヤー4（レスバは2〜4人） */
+export type PlayerIndex = 0 | 1 | 2 | 3;
 
 /** 審判の採点（どれも 0〜10） */
 export type Scores = {
@@ -63,15 +63,16 @@ export type Scores = {
 /** レスバの1発言 */
 export type Turn = {
   speaker: PlayerIndex; // 発言者
+  target: PlayerIndex; // 言い返した相手（ダメージを受ける人）。2人のときは、いつも相手
   text: string; // 発言内容
   scores: Scores; // 審判の採点
   comment: string; // 審判のコメント
-  damage: number; // 相手に与えたダメージ（コード側で計算）
+  damage: number; // target に与えたダメージ（コード側で計算）
 };
 
 /** バトル全体の結果 */
 export type Battle = {
-  avatars: [Avatar, Avatar]; // 2体の分身
+  avatars: Avatar[]; // レスバに出た分身（2〜4体。番号が PlayerIndex）
   turns: Turn[]; // 発言の配列（時系列順）
   winner: PlayerIndex | "draw"; // 勝者（引き分けもあり）
 };

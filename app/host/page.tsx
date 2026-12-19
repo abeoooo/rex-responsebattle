@@ -138,7 +138,7 @@ export default function HostPage() {
     return () => clearInterval(timer);
   }, [code, waiting]);
 
-  /** 開始ボタン：部屋を「始まった」にして、対戦する2体を決めてバトル画面へ（ここで初めてレスバだと明かす） */
+  /** 開始ボタン：部屋を「始まった」にして、参加者全員の分身を持ってバトル画面へ（ここで初めてレスバだと明かす） */
   const start = async () => {
     if (!room) return;
     setStarting(true);

@@ -4,6 +4,7 @@
 
 import PostActions from "@/components/PostActions";
 import UserIcon from "@/components/UserIcon";
+import { PLAYER_BG, type PlayerColor } from "@/lib/players";
 import type { Scores } from "@/types";
 
 type Props = {
@@ -14,14 +15,14 @@ type Props = {
   quotedName: string; // 引用した発言の分身の名前
   quotedHandle: string; // 引用した発言の @ID
   quotedText: string; // 引用した発言の本文
-  quotedColor: "red" | "blue"; // 引用した分身のアイコンの色
+  quotedColor: PlayerColor; // 引用した分身のアイコンの色
   postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
   onProfile?: () => void; // 審判のアイコン・名前を押したとき（審判のプロフィールを開く）
 };
 
 export default function JudgePost({ time, comment, scores, damage, quotedName, quotedHandle, quotedText, quotedColor, postId, onProfile }: Props) {
   const total = scores.logic + scores.counter + scores.fun;
-  const iconColor = quotedColor === "red" ? "bg-[#f4212e]" : "bg-[#1d9bf0]";
+  const iconColor = PLAYER_BG[quotedColor];
 
   return (
     <article className="flex gap-3 border-b border-[#2f3336] px-4 py-3">

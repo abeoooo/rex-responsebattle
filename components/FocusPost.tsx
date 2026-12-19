@@ -9,12 +9,13 @@
 import PostActions from "@/components/PostActions";
 import { useInteractions } from "@/components/PostInteractions";
 import UserIcon from "@/components/UserIcon";
+import { PLAYER_BG, type PlayerColor } from "@/lib/players";
 import RollingNumber from "@/components/RollingNumber";
 
 type Props = {
   name: string; // 発言した分身の名前
   handle: string; // @から始まるID
-  color: "red" | "blue"; // アイコンの色
+  color: PlayerColor; // アイコンの色
   replyTo: string | null; // 返信先の @ID（なければ null）
   text: string; // 本文
   timeLabel: string; // 投稿時刻（例：「11:23 · 2026年12月19日」）
@@ -28,7 +29,7 @@ type Props = {
 };
 
 export default function FocusPost({ name, handle, color, replyTo, text, timeLabel, damage, total, replies, onProfile, postId, fullLikes, growth = 1 }: Props) {
-  const iconColor = color === "red" ? "bg-[#f4212e]" : "bg-[#1d9bf0]";
+  const iconColor = PLAYER_BG[color];
   const likes = Math.round((fullLikes ?? total * 13) * growth);
   const views = Math.round((total * 211 + 40) * growth);
   const reposts = Math.round(damage * growth);
