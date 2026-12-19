@@ -4,6 +4,7 @@
 // 思想を強くするための「信念」「折れ方」と、主張を曲げないルールが入っていることも確かめる。
 // 感情的な、どろどろした言い合いにするルールと、それでも禁止していることが入っていることも確かめる。
 // 全員の目的が「相手を論破すること」になっていることも確かめる。
+// 正しさの議論ではなく、子どものケンカのような気持ちのぶつかり合いになっていることも確かめる。
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -95,13 +96,13 @@ test("指示文：だんだん感情的になる泥沼のルールがあり、�
   }
 });
 
-test("指示文：全員の目的が「相手を論破すること」になっていて、勝ち誇るのは本当に詰めたときだけ（1対1・乱戦とも）", () => {
+test("指示文：全員の目的が「相手を論破すること」になっていて、「はい論破」は全体で1〜2回まで（1対1・乱戦とも）", () => {
   for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
     assert.match(prompt, /各分身の目的は、相手を論破すること/);
     assert.match(prompt, /どの返しも、相手を詰めるために言う/);
     assert.match(prompt, /矛盾を突く/);
     assert.match(prompt, /相手が実際に言った発言からだけ取る/);
-    assert.match(prompt, /本当に詰めたときだけ/);
+    assert.match(prompt, /「はい論破」そのものは全体で1〜2回まで/);
     assert.match(prompt, /負けを認めずに論破し返そうとする/);
   }
 });
@@ -116,5 +117,28 @@ test("指示文：話がずれないように、先に各自の主張（stances�
   for (const count of [2, 3]) {
     const avatars = Array.from({ length: count }, () => makeAvatar());
     assert.match(buildUserPrompt(avatars, "お題"), /"stances": \[/);
+  }
+});
+
+test("指示文：正しさの議論ではなく、子どものケンカのような譲れない気持ちのぶつかり合いにする（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
+    assert.match(prompt, /正しさを決める議論ではない/);
+    assert.match(prompt, /子どものケンカのような、感情のぶつかり合い/);
+    assert.match(prompt, /理屈より気持ち/);
+    assert.match(prompt, /ぐうの音も出なくさせる/);
+    assert.match(prompt, /理屈としてではなく/);
+    assert.doesNotMatch(prompt, /好き嫌いだけで言い合わない/);
+  }
+});
+
+test("指示文：主眼は「論」ではなく「人」。詭弁・揚げ足取りを使い、周りに優勢をアピールする（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
+    assert.match(prompt, /論戦やディベートとはまったく違う/);
+    assert.match(prompt, /主眼は「論」ではなく「人」/);
+    assert.match(prompt, /「勝ったほうが正しい」/);
+    assert.match(prompt, /詭弁や揚げ足取りも使う（ただし、相手が言っていないことを言ったことにはしない）/);
+    assert.match(prompt, /周りに優勢をアピールする/);
+    assert.match(prompt, /「自分の勝ち」と言い張るのはよい/);
+    assert.doesNotMatch(prompt, /勝ち負けの宣言はしない/);
   }
 });
