@@ -22,6 +22,7 @@ export type AdPost = {
   cardEmoji: string; // 広告カードに大きく出す絵文字
   button: string; // ボタンの文字（例：「詳しくはこちら」）
   url?: string; // 広告を押したときに開くリンク先（省略するとリンクしない）
+  image?: string; // 広告カードに出す画像（public/ の中。掲示板の広告と同じ画像）。省略すると cardEmoji を大きく出す
 };
 
 export const FILLER_POSTS: FillerPost[] = [
@@ -53,61 +54,37 @@ export const FILLER_POSTS: FillerPost[] = [
 
 export const AD_POSTS: AdPost[] = [
   {
-    name: "ぐっすり枕ストア",
-    handle: "@gussuri_pillow",
-    icon: "🛏️",
-    text: "レスバで熱くなった頭に。ひんやり枕で今夜はぐっすり。",
-    cardTitle: "ひんやり枕 今だけ20%OFF",
-    cardEmoji: "😴",
-    button: "詳しくはこちら",
-  },
-  {
-    name: "論破塾",
-    handle: "@ronpa_juku",
-    icon: "📚",
-    text: "「それってあなたの感想ですよね？」に負けない力を。無料体験受付中！",
-    cardTitle: "はじめての反論トレーニング",
-    cardEmoji: "🧠",
-    button: "無料で体験する",
-  },
-  {
-    name: "メンタル回復ドリンク",
-    handle: "@mental_drink",
-    icon: "🥤",
-    text: "言い負かされても大丈夫。1本でメンタル全回復（気がする）。",
-    cardTitle: "メンタル回復ドリンク 新発売",
-    cardEmoji: "✨",
-    button: "購入する",
-  },
-  {
     name: "Progate",
     handle: "@progateJP",
     icon: "📘",
-    text: "プログラミングを、ゲーム感覚で始めてみませんか？",
-    cardTitle: "Progate について",
+    text: "Progate［プロゲート］でプログラミングを学ぼう",
+    cardTitle: "プログラミングの入門なら、基礎から学べる Progate",
     cardEmoji: "🔰",
     button: "詳しくはこちら",
-    url: "https://progate.com/about",
+    url: "https://progate.com/",
+    image: "/ads/progate.png",
   },
   {
     name: "ディップ株式会社",
     handle: "@dip_pr_",
     icon: "🏢",
-    text: "はたらく・つくる・まなぶ。あなたの次の一歩を応援します。",
-    cardTitle: "DIP 公式サイト",
+    text: "『労働力の総合商社』として、労働力の諸問題の解決に貢献してまいります。",
+    cardTitle: "ディップ株式会社",
     cardEmoji: "🤝",
     button: "サイトを見る",
     url: "https://www.dip-net.co.jp/",
+    image: "/ads/dip.png",
   },
   {
     name: "TechHouse.Works株式会社",
     handle: "@techhouse_works",
     icon: "🏠",
-    text: "つくるのが好きな人が集まる場所。気になったら、のぞいてみてください。",
-    cardTitle: "TechHouse のサイト",
+    text: "各分野のプロフェッショナルが集い、新規事業に必要な機能・経営資源をフレキシブルに提供します。",
+    cardTitle: "挑戦者の可能性を最大限に発揮できる世の中に",
     cardEmoji: "💻",
     button: "サイトを見る",
     url: "https://techhouse.works/",
+    image: "/ads/techhouse.png",
   },
   {
     name: "ウイングアーク1st株式会社",
@@ -411,9 +388,7 @@ export const USER_BIOS: Record<string, string> = {
   "@jitensha_tsukin": "自転車で通勤しています🚲 雨の日は電車、晴れの日は自転車派。天気次第で気分が変わります",
   "@weekend_piano": "週末だけピアノを弾く大人の趣味です🎹 練習曲は毎回同じところで止まるけど、そこが一番楽しい",
   "@kanyou_shokubutsu": "観葉植物と暮らしています🪴 枯らさないのが目標。今年の水やりは、ほぼ勘です",
-  "@gussuri_pillow": "眠りのプロがつくる、ひんやり枕のお店です。",
   "@ronpa_juku": "レスバで負けない力を育てる塾。無料体験受付中。",
-  "@mental_drink": "言い負かされた日の、あなたの味方。",
   "@torisugari_neko": "通りすがりの猫です。気になるポストにだけ顔を出します。",
   "@yajiuma_01": "面白そうなところに必ずいる。続きが気になる。",
   "@chuuritsu": "どっちの味方もしない、中立の人です。",
