@@ -13,9 +13,12 @@
 
 import type { Avatar } from "@/types";
 import type { PastPerson, Room } from "@/lib/roomRules";
+import { estimateServerOffset, type SharedBattle } from "@/lib/sharedBattle";
 
 const ROOM_CODE_KEY = "rex-room-code"; // スマホが参加しようとしている部屋のコード
 const PARTICIPANT_ID_KEY = "rex-participant-id"; // 参加したあとにもらう、自分の番号
+const BATTLE_ROOM_KEY = "rex-battle-room-code"; // PC がいまレスバをしている部屋のコード（スマホにレスバを渡すため）
+const WATCH_ROOM_KEY = "rex-watch-room-code"; // スマホが見ているレスバの部屋のコード（PC の進み具合に合わせるため）
 
 /** API を呼んで、失敗したら日本語メッセージ付きのエラーを投げる */
 async function callApi<T>(path: string, init?: RequestInit): Promise<T> {
@@ -44,6 +47,39 @@ export const startRoom = (code: string) => callApi<Room>(`/api/rooms/${encodeURI
 /** この部屋に呼べる「前に診断した人」の一覧を取る */
 export const fetchPastPeople = (code: string) =>
   callApi<{ people: PastPerson[] }>(`/api/rooms/${encodeURIComponent(code)}/past`).then((data) => data.people);
+
+/** レスバをする部屋を覚える（待機画面が「開始」のときに呼ぶ）。バトル画面はこの部屋にレスバを送る */
+export function setBattleRoomCode(code: string) {
+  sessionStorage.setItem(BATTLE_ROOM_KEY, code);
+  sessionStorage.removeItem(WATCH_ROOM_KEY); // この端末は PC（レスバを作る側）。見る側ではない
+}
+
+/** レスバをしている部屋のコード。PC の待機画面から始めていなければ null */
+export function getBattleRoomCode(): string | null {
+  return sessionStorage.getItem(BATTLE_ROOM_KEY);
+}
+
+/**
+ * 受け取ったレスバを部屋に送る（同じ部屋のスマホにも、同じレスバが出る）。
+ * この端末の時計とサーバーの時計の差（サーバー − この端末、ミリ秒）を返す
+ */
+export async function shareBattleToRoom(code: string, shared: SharedBattle): Promise<number> {
+  const sentAt = Date.now();
+  const { serverNow } = await callApi<{ serverNow: number }>(`/api/rooms/${encodeURIComponent(code)}/battle`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(shared),
+  });
+  return estimateServerOffset(sentAt, Date.now(), serverNow);
+}
+
+/** PC がスレッドを開いた時刻（サーバーの時計）を部屋に送る。スマホはこの時刻を基準に発言を出す */
+export const sendThreadOpenedAt = (code: string, threadAt: number) =>
+  callApi<{ ok: true }>(`/api/rooms/${encodeURIComponent(code)}/battle`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ threadAt }),
+  });
 
 /** 前に診断した人を、この部屋に呼ぶ（id は一覧でもらった番号）。呼んだあとの部屋が返る */
 export const callPastPerson = (code: string, id: string) =>
@@ -85,6 +121,37 @@ export function announceDiagnosing(code: string): void {
 /** 部屋に参加済みなら、自分の番号。まだなら null */
 export function getParticipantId(): string | null {
   return sessionStorage.getItem(PARTICIPANT_ID_KEY);
+}
+
+/** 見ているレスバの部屋を覚える（結果画面が /battle へ移るときに呼ぶ）。null を渡すと忘れる */
+export function setWatchRoomCode(code: string | null) {
+  if (code) {
+    sessionStorage.setItem(WATCH_ROOM_KEY, code);
+  } else {
+    sessionStorage.removeItem(WATCH_ROOM_KEY);
+  }
+}
+
+/** 見ているレスバの部屋のコード。PC から届いたレスバを見ていなければ null */
+export function getWatchRoomCode(): string | null {
+  return sessionStorage.getItem(WATCH_ROOM_KEY);
+}
+
+/** 部屋から取ったレスバ。threadAt は PC がスレッドを開いた時刻を「この端末の時計」に直したもの（まだなら null） */
+export type WatchedBattle = { shared: SharedBattle; threadAt: number | null };
+
+/** PC が作ったレスバを取る。まだできていなければ null */
+export async function fetchRoomBattle(code: string): Promise<WatchedBattle | null> {
+  const sentAt = Date.now();
+  const data = await callApi<({ ready: true; threadAt: number | null; serverNow: number } & SharedBattle) | { ready: false }>(
+    `/api/rooms/${encodeURIComponent(code)}/battle`,
+  );
+  if (!data.ready) return null;
+  const offset = estimateServerOffset(sentAt, Date.now(), data.serverNow);
+  return {
+    shared: { opening: data.opening, battle: data.battle },
+    threadAt: data.threadAt === null ? null : data.threadAt - offset,
+  };
 }
 
 /** 自分の分身を部屋に送る（= 部屋に参加する）。PC の待機画面に分身が出る */
