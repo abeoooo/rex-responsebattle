@@ -43,7 +43,7 @@ export const fillerCounts = (likes: number, postId: string): Counts => ({
   replies: replyCountOf(postId),
   reposts: Math.round(likes / 9),
   likes,
-  views: likes * 23,
+  views: likes * 60, // いいねは表示の 2% くらい（本物の X に近い割合）
 });
 
 /** 観客の返信など、アイコンが絵文字のふつうの投稿の数字。SimplePost の表示と同じ式 */
@@ -51,7 +51,7 @@ export const simpleCounts = (likes: number, postId: string): Counts => ({
   replies: replyCountOf(postId),
   reposts: Math.round(likes / 9),
   likes,
-  views: likes * 23 + 15,
+  views: likes * 60 + 15, // いいねは表示の 2% くらい
 });
 
 /** 返信の人（FILLER_POSTS か SPECTATOR_REPLIES から、@ID で探す） */

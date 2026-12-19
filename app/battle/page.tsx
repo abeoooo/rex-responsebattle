@@ -34,7 +34,7 @@ import { AdPostView, FillerPost, SimplePost } from "@/components/FillerPost";
 import { LeftSidebar, RightSidebar } from "@/components/DesktopSidebars";
 import FocusPost from "@/components/FocusPost";
 import JudgePost from "@/components/JudgePost";
-import { likeCount } from "@/components/likes";
+import { MAX_GROW_MS, growthAt, grown, hitTurns, turnCounts } from "@/components/likes";
 import { InteractionsContext, type Interactions } from "@/components/PostInteractions";
 import ProfilePanel, { type ProfileUser } from "@/components/ProfilePanel";
 import ReplyPost from "@/components/ReplyPost";
@@ -87,8 +87,18 @@ const watchUrlForPc = () => {
 const clockNow = () => Date.now();
 const HANDLES = PLAYER_HANDLES; // 分身の @ID（プレイヤー1〜4。lib/players.ts）
 const SPECTATORS_PER_POST = 3; // 投稿の詳細に出す観客のコメントの数
-const GROW_MS = 12000; // 投稿してから、いいね等が伸びきるまでの時間
+const GROW_MS = MAX_GROW_MS; // 投稿してから、いいね等が伸びきるまでの時間（伸び方は components/likes.ts）
+const JUDGE_REPLY_MS = 3000; // 投稿してから、審判の返信が付くまでの時間
 const TICK_MS = 400; // いいね等の数字を更新する間隔
+/**
+ * 関係ない投稿の時刻。ふだんは FILLER_TIMES の順だが、いいねが多い投稿は、その数が付くくらい前の時刻にする
+ * （「2分前」に1,000いいね、のような嘘っぽさをなくす。おすすめは時系列ではないので、並びの時刻は前後してよい）
+ */
+const fillerTimeOf = (f: number, likes: number) => {
+  const oldest = (label: string) => FILLER_TIMES.indexOf(label);
+  const min = likes >= 1500 ? oldest("半日前") : likes >= 700 ? oldest("3時間") : likes >= 300 ? oldest("1時間") : likes >= 100 ? oldest("15分") : 0;
+  return FILLER_TIMES[Math.max(f, min)] ?? FILLER_TIMES[FILLER_TIMES.length - 1];
+};
 const FILLER_TIMES = ["2分", "5分", "8分", "12分", "15分", "20分", "27分", "34分", "42分", "49分", "56分", "1時間", "1時間半", "2時間", "3時間", "4時間", "5時間", "6時間", "8時間", "半日前", "昨日", "昨日", "2日前", "3日前"]; // タイムラインの関係ない投稿の時間
 
 // プロフィールを開く人：番号 = レスバに出た人（0〜3）、それ以外は @ID（"@judge" = 審判、ほかは関係ない投稿の人など）
@@ -532,7 +542,11 @@ export default function BattlePage() {
     const d = new Date(startedAt + i * TURN_INTERVAL_MS);
     return `${d.toLocaleTimeString("ja-JP", { hour: "numeric", minute: "2-digit" })} · ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
   };
-  // 投稿してからの伸び具合（0〜1）。最初は速く、だんだんゆっくり増える。
+  // バズる発言（審判の点数がいちばん高い発言。components/likes.ts）
+  const hits = hitTurns(battle?.turns ?? []);
+  /** その発言の、伸びきったときのいいね・リポスト・表示回数 */
+  const countsOf = (i: number) => turnCounts(turns[i], i, hits.has(i));
+  // 投稿してからの伸び具合（0〜1）。ふつうの発言は最初が速く、だんだんゆっくり。バズる発言は途中から一気に（components/likes.ts）。
   // なめらかに増やさず、2〜3秒のバラバラな間隔で「まとめて」増やす（1 → 3 → 7 のように飛ぶ）
   const growth = (i: number) => {
     const at = appearedAt[i];
@@ -545,8 +559,23 @@ export default function BattlePage() {
       if (next > elapsed) break;
       step = next;
     }
-    const x = Math.min(1, step / GROW_MS);
-    return 1 - (1 - x) * (1 - x);
+    return growthAt(step, hits.has(i));
+  };
+  /** その発言の、いま見えているいいね・リポスト・表示回数 */
+  const countsNow = (i: number) => grown(countsOf(i), growth(i));
+  // 返信は、投稿と同時には付かない。審判は少しあとに、観客はもっとあとに1人ずつ付く。
+  // 観客の返信の数は、バズる発言なら SPECTATORS_PER_POST 人、ふつうの発言は 0〜2 人（発言ごとに決まる）
+  const sinceAppeared = (i: number) => (appearedAt[i] === undefined ? Infinity : now - appearedAt[i]);
+  const spectatorCountOf = (i: number) => (hits.has(i) ? SPECTATORS_PER_POST : (i * 7 + 2) % SPECTATORS_PER_POST);
+  const spectatorDelayOf = (i: number, k: number) => 7000 + k * 9000 + ((i * 31 + k * 17) % 3000); // 投稿してから、k 人目の観客が返信するまで
+  const judgeShown = (i: number) => sinceAppeared(i) >= JUDGE_REPLY_MS;
+  /** いま付いている観客の返信（何人目か）の一覧 */
+  const shownSpectators = (i: number) =>
+    Array.from({ length: spectatorCountOf(i) }, (_, k) => k).filter((k) => sinceAppeared(i) >= spectatorDelayOf(i, k));
+  /** 返信の投稿時間（投稿より delayMs あとに返信した） */
+  const replyAgo = (i: number, delayMs: number) => {
+    const sec = Math.max(0, Math.round(((last - i) * TURN_INTERVAL_MS - delayMs) / 1000));
+    return sec === 0 ? "今" : `${sec}秒`;
   };
   const total = (t: Turn) => t.scores.logic + t.scores.counter + t.scores.fun;
   const who = (t: Turn) => ({
@@ -566,11 +595,11 @@ export default function BattlePage() {
       text: t.text,
       damage: t.damage,
       total: total(t),
-      replies: (i < last ? 1 : 0) + 1 + SPECTATORS_PER_POST, // 次の発言＋審判＋観客
+      replies: (i < last ? 1 : 0) + (judgeShown(i) ? 1 : 0) + shownSpectators(i).length, // いま付いている返信：次の発言＋審判＋観客
       growth: growth(i),
       onProfile: () => openProfile(t.speaker),
       postId: `turn-${i}`,
-      fullLikes: likeCount(t, i),
+      counts: countsOf(i),
     };
   };
 
@@ -623,6 +652,7 @@ export default function BattlePage() {
         quotedColor={who(turns[i]).color}
         postId={`judge-${i}`}
         onProfile={() => openProfile("@judge")}
+        counts={grown({ likes: Math.round(countsOf(i).likes / 2), reposts: Math.round(countsOf(i).reposts / 2), views: Math.round(countsOf(i).views * 0.6) }, growth(i))}
       />
     </div>
   );
@@ -632,7 +662,7 @@ export default function BattlePage() {
     <FillerPost
       key={`filler-${f}`}
       post={FILLER_POSTS[f]}
-      time={FILLER_TIMES[f]}
+      time={fillerTimeOf(f, FILLER_POSTS[f].likes)}
       postId={`filler-${f}`}
       onProfile={() => openProfile(FILLER_POSTS[f].handle)}
       onOpen={() =>
@@ -642,7 +672,7 @@ export default function BattlePage() {
           handle: FILLER_POSTS[f].handle,
           icon: FILLER_POSTS[f].icon,
           text: FILLER_POSTS[f].text,
-          time: FILLER_TIMES[f],
+          time: fillerTimeOf(f, FILLER_POSTS[f].likes),
           counts: fillerCounts(FILLER_POSTS[f].likes, `filler-${f}`),
         })
       }
@@ -708,10 +738,10 @@ export default function BattlePage() {
         handle="@judge"
         icon="👨‍⚖️"
         verified
-        time={ago(index)}
+        time={replyAgo(index, JUDGE_REPLY_MS)}
         replyTo={who(t).handle}
         text={`${t.comment}（論理${t.scores.logic}・反論${t.scores.counter}・面白さ${t.scores.fun} → 💥${t.damage}ダメージ）`}
-        likes={Math.round(total(t) * 21 * growth(index))}
+        likes={Math.round(countsNow(index).likes * 0.4)}
         postId={`jr-${index}`}
         onProfile={() => openProfile("@judge")}
       />
@@ -720,12 +750,12 @@ export default function BattlePage() {
   const spectatorOf = (index: number, k: number) => SPECTATOR_REPLIES[(index * SPECTATORS_PER_POST + k) % SPECTATOR_REPLIES.length];
   const spectatorPost = (index: number, k: number) => {
     const s = spectatorOf(index, k);
-    const likes = Math.round((30 + (((index + 1) * (k + 3) * 17) % 400)) * growth(index));
+    const likes = Math.round((((index + 1) * (k + 3) * 17) % 25) * growth(index)); // 観客の返信は、いいね 0〜24 件
     return (
       <SimplePost
         key={`spec-${index}-${k}`}
         {...s}
-        time={ago(index)}
+        time={replyAgo(index, spectatorDelayOf(index, k))}
         replyTo={who(turns[index]).handle}
         likes={likes}
         postId={`spec-${index}-${k}`}
@@ -927,7 +957,7 @@ export default function BattlePage() {
           growth={growth(0)}
           onProfile={postProps(0).onProfile}
           postId="turn-0"
-          fullLikes={likeCount(turns[0], 0)}
+          counts={countsOf(0)}
         />
       )}
       {turns.slice(1).map((_, k) => {
@@ -976,14 +1006,14 @@ export default function BattlePage() {
           growth={growth(index)}
           onProfile={postProps(index).onProfile}
           postId={`turn-${index}`}
-          fullLikes={likeCount(t, index)}
+          counts={countsOf(index)}
         />
 
         {/* 返信：次の発言（スレッドの続き） → 審判 → 観客 */}
         {index < last && <ReplyPost {...postProps(index + 1)} thread={false} onClick={() => go({ name: "post", index: index + 1 })} />}
         {index === last && typing}
-        {judgeReply(index)}
-        {Array.from({ length: SPECTATORS_PER_POST }, (_, k) => spectatorPost(index, k))}
+        {judgeShown(index) && judgeReply(index)}
+        {shownSpectators(index).map((k) => spectatorPost(index, k))}
       </>
     );
   };
@@ -1060,7 +1090,7 @@ export default function BattlePage() {
     </>
   );
 
-  const likesOf = (i: number) => Math.round(likeCount(turns[i], i) * growth(i)); // その発言のいま見えているいいね数
+  const likesOf = (i: number) => countsNow(i).likes; // その発言のいま見えているいいね数
   // ===== 通知（自分 = プレイヤー1 への反応。新しい順） =====
   // 自分のポスト → いいね・リポスト・観客の返信・審判の引用、ほかの人が自分に言い返した発言 → 自分への返信（メンション）
   const actorOf = (u: { name: string; handle: string; icon: string }): NotificationActor => ({ name: u.name, handle: u.handle, icon: u.icon, onClick: () => openProfile(u.handle) });
@@ -1071,7 +1101,7 @@ export default function BattlePage() {
         const openPost = () => go({ name: "post", index: i });
         const spectators = Array.from({ length: SPECTATORS_PER_POST }, (_, k) => spectatorOf(i, k));
         const likes = likesOf(i);
-        const reposts = Math.round(t.damage * growth(i));
+        const reposts = countsNow(i).reposts;
         // いいねした人のアイコン：その投稿の観客 → タイムラインの人の順に、いいねの数だけ（最大8人）
         const likers = [...spectators, ...FILLER_POSTS].slice(0, Math.min(likes, 8)).map(actorOf);
         const reposters = spectators.slice(0, Math.min(reposts, SPECTATORS_PER_POST)).map(actorOf);
@@ -1157,7 +1187,7 @@ export default function BattlePage() {
     const a = AD_POSTS.findIndex((p) => p.handle === target);
     // 観客は、レスバの投稿にした返信
     const replies = turns.flatMap((_, i) =>
-      Array.from({ length: SPECTATORS_PER_POST }, (_, k) => (spectatorOf(i, k).handle === target ? spectatorPost(i, k) : null)),
+      shownSpectators(i).map((k) => (spectatorOf(i, k).handle === target ? spectatorPost(i, k) : null)),
     );
     const hackz = target === HACKZ.handle ? HACKZ_POSTS.map((_, k) => hackzPost(k)) : [];
     return [...replies.reverse(), ...hackz, f >= 0 ? fillerPost(f) : null, a >= 0 ? adPost(a) : null, ...past];
@@ -1168,7 +1198,7 @@ export default function BattlePage() {
   const searchView = (query: string) => {
     if (query === "#レスバ") {
       // #レスバ は、いまのレスバの発言と審判の投稿
-      const byLikes = turns.map((t, i) => ({ i, likes: likeCount(t, i) })).sort((a, b) => b.likes - a.likes);
+      const byLikes = turns.map((_, i) => ({ i, likes: countsNow(i).likes })).sort((a, b) => b.likes - a.likes);
       return {
         top: byLikes.map(({ i }) => turnPost(i)),
         latest: turns.flatMap((_, i) => [turnPost(i), judgePost(i)]).reverse(),

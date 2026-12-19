@@ -8,6 +8,7 @@
 // growth（0〜1）を渡すと、いいね・リポスト・表示回数がその割合だけ出る（投稿直後は少なく、だんだん増える）。
 
 import type { MouseEvent } from "react";
+import { grown, type PostCounts } from "@/components/likes";
 import PostActions from "@/components/PostActions";
 import { PostMenuButton } from "@/components/PostMenu";
 import UserIcon from "@/components/UserIcon";
@@ -23,7 +24,7 @@ type Props = {
   damage: number; // この発言で相手に与えたダメージ（リポスト数として出す）
   total: number; // 審判の点数の合計（0〜30。いいね数・表示回数を作るのに使う）
   replies: number; // この発言への返信の数
-  fullLikes?: number; // 伸びきったときのいいね数（components/likes.ts で計算。省略すると 点数の合計×13）
+  counts?: PostCounts; // 伸びきったときのいいね・リポスト・表示回数（components/likes.ts で計算。省略すると点数から作る）
   growth?: number; // 投稿してからの伸び具合（0〜1）。いいね・リポスト・表示回数がこの割合まで増える
   thread: boolean; // 次の発言へつながる縦線を引くか
   judge?: string; // 審判のひとこと（出さないときは省略）
@@ -32,9 +33,9 @@ type Props = {
   postId?: string; // 投稿のID（渡すと、いいね・リポストを自分で押せる）
 };
 
-export default function ReplyPost({ name, handle, time, replyTo, text, color, damage, total, replies, thread, judge, onClick, onProfile, postId, fullLikes, growth = 1 }: Props) {
+export default function ReplyPost({ name, handle, time, replyTo, text, color, damage, total, replies, thread, judge, onClick, onProfile, postId, counts, growth = 1 }: Props) {
   const iconColor = PLAYER_BG[color];
-  const likes = Math.round((fullLikes ?? total * 13) * growth);
+  const { likes, reposts, views } = grown(counts ?? { likes: total * 13, reposts: damage, views: total * 211 + 40 }, growth);
   // アイコン・名前を押したら、投稿全体の onClick は動かさずにプロフィールを開く
   const openProfile = onProfile
     ? (e: MouseEvent) => {
@@ -65,7 +66,7 @@ export default function ReplyPost({ name, handle, time, replyTo, text, color, da
               {handle} · {time}
             </span>
           </p>
-          <PostMenuButton meta={postId ? { postId, name, handle, icon: name.slice(0, 1), text, time, counts: { replies, reposts: Math.round(damage * growth), likes, views: Math.round((total * 211 + 40) * growth) } } : undefined} />
+          <PostMenuButton meta={postId ? { postId, name, handle, icon: name.slice(0, 1), text, time, counts: { replies, reposts, likes, views } } : undefined} />
         </div>
         {replyTo && (
           <p className="text-[15px] leading-5 text-[#71767b]">
@@ -89,9 +90,9 @@ export default function ReplyPost({ name, handle, time, replyTo, text, color, da
 
         <PostActions
           replies={replies}
-          reposts={Math.round(damage * growth)}
+          reposts={reposts}
           likes={likes}
-          views={Math.round((total * 211 + 40) * growth)}
+          views={views}
           postId={postId}
         />
       </div>
