@@ -3,7 +3,8 @@
 // 画面は押して行き来する（ページは変わらず、この中で切り替える）：
 //   1. ホーム（タイムライン）… おすすめ／フォロー中。レスバの最初のつぶやきが流れてくる。関係ない投稿や広告も混ざる
 //      おすすめには、ほかの人たちの今までのレスバ（/api/battles）も流れる。押すと、そのレスバの言い合いが全部読める
-//   2. スレッド … タイムラインのレスバを押すと開く。ここを開いてから、レスが少しずつ増えていく
+//   2. スレッド … 最初のつぶやきをポストすると、そのまま開く（タイムラインのレスバを押しても開く）。
+//      レスバが届いてから、レスが少しずつ増えていく（届くまでは「返事を考えています」を出す）
 //   3. 投稿の詳細 … スレッドの発言を押すと開く。その発言への返信（次の発言・審判・観客のコメント）が見られる
 //   下のナビゲーションからは、見つける（トレンド入り）・通知・メッセージ（components/SnsPanels.tsx）、
 //   プロフィール（components/ProfilePanel.tsx）も開ける。投稿のアイコンや名前を押しても、その人のプロフィールが開く
@@ -234,6 +235,10 @@ export default function BattlePage() {
   }, []);
   const [shown, setShown] = useState(0); // 表示済みの発言数
   const [view, setView] = useState<View>({ name: "home" }); // いま表示している画面
+  const viewRef = useRef(view); // レスバが届いたときに、いまどの画面を見ているかを知るため（届く処理は前の画面の値を持っている）
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
   const [homeTab, setHomeTab] = useState<HomeTab>("recommend"); // ホームのタブ
   const [startedAt, setStartedAt] = useState<number | null>(null); // バトルを受け取った時刻（投稿時刻の表示用）
   // スレッドが開かれた時刻（この端末の時計）。開くまではレスを増やさず、開いたらここから TURN_INTERVAL_MS ごとに出す。
@@ -270,6 +275,10 @@ export default function BattlePage() {
       if (!res.ok) throw new Error(data.error ?? "エラーが発生しました");
       setStartedAt(Date.now());
       setBattle(data as Battle);
+      // スレッド（か発言の詳細）を見ながら待っていたら、届いたこの時刻からレスを増やし始める
+      // （開いた時刻から数えると、待っていた分のレスが一度にまとめて出てしまうため）
+      const v = viewRef.current.name;
+      if ((v === "thread" || v === "post") && !getWatchRoomCode()) setThreadAt((at) => at ?? clockNow());
       // 部屋のスマホにも同じレスバを見せる（送れなくても、PC の画面はそのまま進める）
       const roomCode = getBattleRoomCode();
       if (roomCode) shareBattleToRoom(roomCode, { opening, battle: data as Battle }).then(setServerOffset, () => {});
@@ -427,8 +436,10 @@ export default function BattlePage() {
 
   /** 画面を切り替えて、いちばん上から見せる */
   const go = (next: View) => {
-    // スレッドを初めて開いたら、そこからレスが増え始める（スマホは自分では決めず、PC が開いた時刻に合わせる）
-    if ((next.name === "thread" || next.name === "post") && threadAt === null && !getWatchRoomCode()) {
+    // スレッドを初めて開いたら、そこからレスが増え始める（スマホは自分では決めず、PC が開いた時刻に合わせる）。
+    // レスバがまだ届いていないときは、届いた時刻から数える（fetchBattle の中）
+    const arrived = !!battle && battle.turns.length >= ROUNDS * 2;
+    if ((next.name === "thread" || next.name === "post") && threadAt === null && arrived && !getWatchRoomCode()) {
       setThreadAt(clockNow());
     }
     // 通知画面を開いた・閉じたときは、そこまでの通知を「見た」ことにする（青い丸が消える）
@@ -752,6 +763,10 @@ export default function BattlePage() {
               setShown(0);
               setBattle(null);
               setOpening(text);
+              // ポストしたら、そのままスレッドを開く。レスを増やし始めるのは、新しいレスバが届いてから（fetchBattle の中）
+              setThreadAt(null);
+              setView({ name: "thread" });
+              window.scrollTo({ top: 0 });
             }}
           />
         ) : (
@@ -831,6 +846,15 @@ export default function BattlePage() {
   // ===== 2. スレッド（レスバの全部の発言） =====
   const thread = (
     <>
+      {/* レスバが届くまでは、自分の最初のつぶやきだけを出す（下に「返事を考えています」） */}
+      {turns.length === 0 && opening && (
+        <FillerPost
+          post={{ name: avatars[0].name, handle: "@player1", icon: avatars[0].name.slice(0, 1), text: opening, likes: 0 }}
+          time="いま"
+          postId="my-opening"
+          iconColor="bg-[#f4212e]"
+        />
+      )}
       {turns.length > 0 && (
         <FocusPost
           {...who(turns[0])}
