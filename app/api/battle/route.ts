@@ -30,10 +30,22 @@ const DEFAULT_MODEL = "claude-haiku-5-5";
 // AI の返事を待つ時間。これを超えたら、やり直しに回す
 const LLM_TIMEOUT_MS = 45_000;
 
-/** レスバの返事の形（JSON スキーマ）。AI はこの形どおりにしか返せないので、JSON が壊れてやり直すことがなくなる */
+/**
+ * レスバの返事の形（JSON スキーマ）。AI はこの形どおりにしか返せないので、JSON が壊れてやり直すことがなくなる。
+ * stances（各自の主張）は、台詞より先に書かせて、話がずれないようにするためのもの。画面には出さない
+ */
 const TURNS_SCHEMA = {
   type: "object",
   properties: {
+    stances: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { speaker: { type: "integer" }, claim: { type: "string" } },
+        required: ["speaker", "claim"],
+        additionalProperties: false,
+      },
+    },
     turns: {
       type: "array",
       items: {
@@ -55,7 +67,7 @@ const TURNS_SCHEMA = {
       },
     },
   },
-  required: ["turns"],
+  required: ["stances", "turns"],
   additionalProperties: false,
 } as const;
 
