@@ -12,7 +12,7 @@
 //   try { await submitAvatarToRoom(avatar); } catch (e) { alert((e as Error).message); }
 
 import type { Avatar } from "@/types";
-import type { Room } from "@/lib/roomRules";
+import type { PastPerson, Room } from "@/lib/roomRules";
 
 const ROOM_CODE_KEY = "rex-room-code"; // スマホが参加しようとしている部屋のコード
 const PARTICIPANT_ID_KEY = "rex-participant-id"; // 参加したあとにもらう、自分の番号
@@ -41,6 +41,22 @@ export const fetchRoom = (code: string) => callApi<Room>(`/api/rooms/${encodeURI
 /** バトルを始める（これ以降、新しい人は参加できない） */
 export const startRoom = (code: string) => callApi<Room>(`/api/rooms/${encodeURIComponent(code)}/start`, { method: "POST" });
 
+/** この部屋に呼べる「前に診断した人」の一覧を取る */
+export const fetchPastPeople = (code: string) =>
+  callApi<{ people: PastPerson[] }>(`/api/rooms/${encodeURIComponent(code)}/past`).then((data) => data.people);
+
+/** 前に診断した人を、この部屋に呼ぶ（id は一覧でもらった番号）。呼んだあとの部屋が返る */
+export const callPastPerson = (code: string, id: string) =>
+  callApi<Room>(`/api/rooms/${encodeURIComponent(code)}/past`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+
+/** 呼んだ人を、部屋から外す（participantId は部屋の参加者の番号）。外したあとの部屋が返る */
+export const removePastPerson = (code: string, participantId: string) =>
+  callApi<Room>(`/api/rooms/${encodeURIComponent(code)}/past?id=${encodeURIComponent(participantId)}`, { method: "DELETE" });
+
 // ===== スマホが使う =====
 
 /** QR から来たときに覚えた部屋コード。QR から来ていなければ null */
@@ -56,6 +72,14 @@ export function setJoinedRoomCode(code: string | null) {
     sessionStorage.removeItem(ROOM_CODE_KEY);
   }
   sessionStorage.removeItem(PARTICIPANT_ID_KEY);
+}
+
+/**
+ * 「診断を始めた」と部屋に知らせる（QR の入口 /join が呼ぶ）。PC の待機画面に「診断中」と出る。
+ * 知らせられなくても診断はできるので、失敗しても何もしない（返事も待たない）。
+ */
+export function announceDiagnosing(code: string): void {
+  fetch(`/api/rooms/${encodeURIComponent(code)}/enter`, { method: "POST", keepalive: true }).catch(() => {});
 }
 
 /** 部屋に参加済みなら、自分の番号。まだなら null */

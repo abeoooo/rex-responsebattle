@@ -5,14 +5,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  MAX_PAST_PEOPLE,
   MAX_PLAYERS,
   ROOM_CODE_LENGTH,
   canStart,
   generateRoomCode,
+  listPastPeople,
   normalizeRoomCode,
   parseAvatar,
   pickFighters,
+  searchPastPeople,
   type Participant,
+  type PastPerson,
+  type PastRecord,
   type Room,
 } from "../lib/roomRules.ts";
 import { questions } from "../data/questions.ts";
@@ -20,13 +25,14 @@ import { answersToAvatar } from "../lib/diagnosis.ts";
 import { makeAvatar } from "./helpers.ts";
 
 const makeParticipants = (count: number): Participant[] =>
-  Array.from({ length: count }, (_, i) => ({ id: `p${i}`, avatar: { ...makeAvatar(), name: `プレイヤー${i + 1}` }, joinedAt: i, user: null }));
+  Array.from({ length: count }, (_, i) => ({ id: `p${i}`, avatar: { ...makeAvatar(), name: `プレイヤー${i + 1}` }, joinedAt: i, user: null, past: false }));
 
 const makeRoom = (count: number, status: Room["status"] = "waiting"): Room => ({
   code: "ABCD",
   status,
   maxPlayers: MAX_PLAYERS,
   participants: makeParticipants(count),
+  diagnosing: [],
 });
 
 // ===== 部屋コード =====
@@ -132,4 +138,115 @@ test("対戦する2体：先に参加した2人が選ばれる。2人未満な�
   assert.equal(pickFighters(makeParticipants(1)), null);
   const fighters = pickFighters(makeParticipants(4));
   assert.deepEqual(fighters?.map((a) => a.name), ["プレイヤー1", "プレイヤー2"]);
+});
+
+test("対戦する2体：Discord で参加した人の分身には、Discord のアイコンが付く", () => {
+  const [first, second] = makeParticipants(2);
+  const icon = "https://cdn.discordapp.com/avatars/123/abc.png?size=128";
+  const fighters = pickFighters([{ ...first, user: { name: "たろう", iconUrl: icon } }, second]);
+  assert.equal(fighters?.[0].iconUrl, icon);
+  assert.ok(fighters && !("iconUrl" in fighters[1]), "ログインなしの人には、アイコンを付けない");
+});
+
+test("対戦する2体：アイコンを付けても、開始のときに付いた人物メモ（persona）は消えない", () => {
+  const [first, second] = makeParticipants(2);
+  const icon = "https://cdn.discordapp.com/avatars/123/abc.png?size=128";
+  const withPersona = { ...first, avatar: { ...first.avatar, persona: "興味：対戦ゲーム" }, user: { name: "たろう", iconUrl: icon } };
+  const fighters = pickFighters([withPersona, second]);
+  assert.equal(fighters?.[0].persona, "興味：対戦ゲーム");
+  assert.equal(fighters?.[0].iconUrl, icon);
+});
+
+test("対戦する2体：Discord 以外の場所の画像は、アイコンとして付けない", () => {
+  const [first, second] = makeParticipants(2);
+  const fighters = pickFighters([{ ...first, user: { name: "たろう", iconUrl: "https://example.com/a.png" } }, second]);
+  assert.ok(fighters && !("iconUrl" in fighters[0]));
+});
+
+test("分身のチェック：スマホから送られた分身のアイコンは捨てる（なりすまし防止）", () => {
+  const parsed = parseAvatar({ ...makeAvatar(), iconUrl: "https://cdn.discordapp.com/avatars/999/x.png" });
+  assert.ok(parsed && !("iconUrl" in parsed));
+});
+
+// ===== 前に診断した人 =====
+
+const makeRecord = (id: string, discordId: string, joinedAt: number): PastRecord => ({
+  id,
+  discordId,
+  avatar: makeAvatar(),
+  user: { name: `${discordId}さん`, iconUrl: `https://cdn.discordapp.com/avatars/${discordId}/a.png` },
+  joinedAt,
+});
+
+test("前に診断した人：新しい順に並び、名前・アイコン・タイプが入る", () => {
+  const people = listPastPeople([makeRecord("old", "u1", 100), makeRecord("new", "u2", 200)], []);
+  assert.deepEqual(
+    people.map((p) => p.id),
+    ["new", "old"],
+  );
+  assert.deepEqual(people[0], {
+    id: "new",
+    name: "u2さん",
+    iconUrl: "https://cdn.discordapp.com/avatars/u2/a.png",
+    type: "INTJ",
+    archetype: "理屈屋",
+    joinedAt: 200,
+  });
+});
+
+test("前に診断した人：同じ人が何回も診断していたら、いちばん新しい結果だけを出す", () => {
+  const people = listPastPeople([makeRecord("first", "u1", 100), makeRecord("third", "u1", 300), makeRecord("second", "u1", 200)], []);
+  assert.deepEqual(
+    people.map((p) => p.id),
+    ["third"],
+  );
+});
+
+test("前に診断した人：もうこの部屋にいる人は出さない", () => {
+  const people = listPastPeople([makeRecord("a", "u1", 100), makeRecord("b", "u2", 200)], ["u2"]);
+  assert.deepEqual(
+    people.map((p) => p.id),
+    ["a"],
+  );
+});
+
+test("前に診断した人：人数が多くても、上限までしか出さない", () => {
+  const records = Array.from({ length: MAX_PAST_PEOPLE + 10 }, (_, i) => makeRecord(`r${i}`, `u${i}`, i));
+  const people = listPastPeople(records, []);
+  assert.equal(people.length, MAX_PAST_PEOPLE);
+  assert.equal(people[0].id, `r${MAX_PAST_PEOPLE + 9}`); // いちばん新しい人が先頭
+});
+
+// ===== 前に診断した人をさがす =====
+
+const makePerson = (name: string, type: string, archetype: string): PastPerson => ({ id: name, name, iconUrl: "", type, archetype, joinedAt: 0 });
+const searchPeople = [
+  makePerson("しおみず", "ENTP", "理屈屋"),
+  makePerson("ケトロン", "ISFJ", "人情派"),
+  makePerson("Taro＠A班", "ENTP", "理屈屋"),
+];
+const namesOf = (people: PastPerson[]) => people.map((p) => p.name);
+
+test("さがす：何も入れていなければ、全員が出る", () => {
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "")), ["しおみず", "ケトロン", "Taro＠A班"]);
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "   ")), ["しおみず", "ケトロン", "Taro＠A班"]);
+});
+
+test("さがす：名前の一部で見つかる", () => {
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "おみ")), ["しおみず"]);
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "いない人")), []);
+});
+
+test("さがす：大文字と小文字、全角と半角、カタカナとひらがなを区別しない", () => {
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "taro")), ["Taro＠A班"]);
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "ＴＡＲＯ")), ["Taro＠A班"]);
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "@a班")), ["Taro＠A班"]);
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "けとろん")), ["ケトロン"]);
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "シオミズ")), ["しおみず"]);
+});
+
+test("さがす：タイプやキャラの型でも見つかる。2つ以上の言葉は、全部に当てはまる人だけ", () => {
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "entp")), ["しおみず", "Taro＠A班"]);
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "人情")), ["ケトロン"]);
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "entp　taro")), ["Taro＠A班"]); // 全角の空白でも区切れる
 });

@@ -1,36 +1,53 @@
 // このファイルは何をするか：
-// 診断画面（/diagnosis）。スマホの持ち主1人に、名前入力と14問の質問への回答をしてもらう。
+// 診断画面（/diagnosis）。スマホの持ち主1人に、14問の質問へ回答してもらう。
+// 名前は入力してもらわない。Discord でログインしている人は、Discord の名前を使う
+// （ログインの仕組みが動いていないとき・ログインしていないときは「ゲスト」にする）。
 // （診断は1人1台のスマホでやる。相手の分身とのバトルは、別の画面で行う）
 // ※ レスバ（口論バトル）のことは会場の画面まで内緒にするので、この画面は「ただの性格診断」に見せる。
 //   画面に出す文言に「分身」「バトル」「戦い方」などを入れないこと。
 // 質問は「とてもそう思う〜全然思わない」の4択。質問は data/questions.ts、採点は lib/diagnosis.ts にある。
 // 答え終わったら自分の分身（myAvatar）を作って保存し、結果画面（/result）へ進む。
 //
-// 流れ: [名前] → [質問] → [完了] → /result
+// 流れ: [質問] → [完了] → /result
 
 "use client";
 
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import { ANSWER_CHOICES, questions } from "@/data/questions";
+import { fetchMe } from "@/lib/authClient";
 import { answersToAvatar } from "@/lib/diagnosis";
 
-type Step = "name" | "question" | "complete";
+type Step = "question" | "complete";
 
 const CHOICE_MARKS = ["A", "B", "C", "D"];
+
+/** Discord でログインしていない人の名前（ふだんの開発や、QR コードを通らずに開いたとき） */
+const GUEST_NAME = "ゲスト";
 
 export default function DiagnosisPage() {
   const router = useRouter();
   const { setMyAvatar } = useGame();
 
-  const [step, setStep] = useState<Step>("name");
-  const [name, setName] = useState("");
+  const [step, setStep] = useState<Step>("question");
+  const [name, setName] = useState(""); // Discord の名前。調べ終わるまでは空
   const [answers, setAnswers] = useState<number[]>([]); // 回答（とてもそう思う=3 / ややそう思う=1 / あまり思わない=-1 / 全然思わない=-3）
 
   const questionIndex = answers.length;
+
+  // 名前は、Discord でログインしている人の名前を使う（入力はしてもらわない）
+  useEffect(() => {
+    let cancelled = false;
+    fetchMe().then((me) => {
+      if (!cancelled) setName(me.user?.name ?? GUEST_NAME);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // この Next.js は、ほかの画面へ移っても診断画面を消さずに隠して、状態を残しておく。
   // 診断が終わった状態で画面が隠れたら、次に開いたとき最初から始められるように戻しておく
@@ -38,7 +55,7 @@ export default function DiagnosisPage() {
   useLayoutEffect(() => {
     return () => {
       if (step === "complete") {
-        setStep("name");
+        setStep("question");
         setAnswers([]);
       }
     };
@@ -51,14 +68,13 @@ export default function DiagnosisPage() {
       return;
     }
     // 全部答え終わった → 分身を作って保存し、完了画面へ
-    setMyAvatar(answersToAvatar(name, next, questions));
+    setMyAvatar(answersToAvatar(name || GUEST_NAME, next, questions));
     setStep("complete");
   };
 
   // 左上の「←」：1つ前に戻る
   const goBack = () => {
     if (step === "question" && answers.length > 0) setAnswers(answers.slice(0, -1)); // 前の質問へ
-    else if (step === "question") setStep("name"); // 名前入力へ
     else router.push("/"); // トップへ
   };
 
@@ -67,10 +83,10 @@ export default function DiagnosisPage() {
     return (
       <Layout>
         <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
-          <span className="flex size-14 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900 text-xl text-sky-400">
+          <span className="flex size-14 items-center justify-center rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-xl text-sky-600 dark:text-sky-400">
             ✦
           </span>
-          <p className="text-sm font-bold tracking-widest text-zinc-400">診断完了</p>
+          <p className="text-sm font-bold tracking-widest text-zinc-500 dark:text-zinc-400">診断完了</p>
           <h1 className="text-4xl leading-tight font-black">
             あなたのタイプが
             <br />
@@ -87,28 +103,6 @@ export default function DiagnosisPage() {
     );
   }
 
-  // ===== 名前入力 =====
-  if (step === "name") {
-    return (
-      <Layout onBack={goBack}>
-        <div className="space-y-2">
-          <h1 className="text-2xl font-bold">あなたの名前は？</h1>
-          <p className="text-sm text-zinc-500">結果画面に表示されます。ニックネームでOKです。</p>
-        </div>
-        <input
-          className="rounded-full border border-zinc-700 bg-zinc-900 px-5 py-4 text-base text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
-          placeholder="ニックネーム（12文字まで）"
-          value={name}
-          maxLength={12}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <WhiteButton disabled={!name.trim()} onClick={() => setStep("question")}>
-          診断スタート
-        </WhiteButton>
-      </Layout>
-    );
-  }
-
   // ===== 質問 =====
   const q = questions[questionIndex];
   // 進み具合（%）。答えた数で計算するので、最初は 0 で、答えるごとに伸びる。
@@ -118,14 +112,13 @@ export default function DiagnosisPage() {
       {/* 進み具合（質問の上） */}
       <div className="space-y-2">
         <div className="flex justify-between text-sm">
-          <span className="font-bold text-sky-400">
-            {name} さん
-          </span>
+          {/* 名前を調べ終わるまでは、空のままにしておく（進み具合の表示がずれないように、枠は残す） */}
+          <span className="min-w-0 truncate font-bold text-sky-600 dark:text-sky-400">{name && `${name} さん`}</span>
           <span className="text-zinc-500">
             {questionIndex + 1} / {questions.length} 問
           </span>
         </div>
-        <div className="h-2 w-full rounded-full bg-zinc-800">
+        <div className="h-2 w-full rounded-full bg-zinc-200 dark:bg-zinc-800">
           <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${progress}%` }} />
         </div>
       </div>
@@ -138,7 +131,7 @@ export default function DiagnosisPage() {
           <button
             key={c.value}
             onClick={() => answer(c.value)}
-            className="flex items-center gap-3 rounded-full border border-sky-500/60 px-4 py-3 text-left font-bold text-sky-400 active:bg-sky-500/20"
+            className="flex items-center gap-3 rounded-full border border-sky-500/60 px-4 py-3 text-left font-bold text-sky-600 dark:text-sky-400 active:bg-sky-500/20"
           >
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-sky-500/60 text-xs">
               {CHOICE_MARKS[i]}
@@ -152,10 +145,10 @@ export default function DiagnosisPage() {
   );
 }
 
-// 黒背景＋上のバー（← ボタンとタイトル）。onBack を渡したときだけ「←」が出る
+// 背景（明るい画面では白、暗い画面では黒）＋上のバー（← ボタンとタイトル）。onBack を渡したときだけ「←」が出る
 function Layout({ children, onBack }: { children: ReactNode; onBack?: () => void }) {
   return (
-    <div className="min-h-dvh bg-black text-white">
+    <div className="min-h-dvh bg-white text-zinc-900 dark:bg-black dark:text-white">
       <Screen>
         <Header onBack={onBack} />
         {children}
@@ -164,12 +157,7 @@ function Layout({ children, onBack }: { children: ReactNode; onBack?: () => void
   );
 }
 
-// 白くて丸いボタン（デザインの「診断を始める」「結果を見る」と同じ形）
-function WhiteButton(props: { children: ReactNode; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      {...props}
-      className="w-full rounded-full bg-white py-4 font-bold text-black active:bg-zinc-300 disabled:opacity-30"
-    />
-  );
+// 丸いボタン（デザインの「診断を始める」「結果を見る」と同じ形）。明るい画面では黒、暗い画面では白
+function WhiteButton(props: { children: ReactNode; onClick: () => void }) {
+  return <button {...props} className="w-full rounded-full bg-zinc-900 py-4 font-bold text-white active:bg-zinc-700 dark:bg-white dark:text-black dark:active:bg-zinc-300" />;
 }

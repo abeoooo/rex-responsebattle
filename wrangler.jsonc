@@ -29,10 +29,10 @@
 		}
 	],
 	"vars": {
-		// true のあいだは LLM を呼ばず、ダミーのレスバを返す（Gemini の無料枠の回数が減らない）。
-		// 本物の AI を使うときは "false" にして、API キーを `npx wrangler secret put GEMINI_API_KEY` で登録する。
+		// true のあいだは LLM を呼ばず、ダミーのレスバ・掲示板を返し、人物メモも作らない（AI の回数もお金も減らない）。
+		// 今は "false"（本物の AI）。API キー（GEMINI_API_KEY・ANTHROPIC_API_KEY）は `npx wrangler secret put` で登録済み。
 		// API キーはこのファイルに書かないこと！
-		"USE_MOCK": "true",
+		"USE_MOCK": "false",
 		// Discord ログイン用の、アプリの ID（公開されてよい値）。手順は docs/discord-login.md。
 		// 秘密の鍵（DISCORD_CLIENT_SECRET）はここに書かず、`npx wrangler secret put DISCORD_CLIENT_SECRET` で登録する。
 		// 鍵が登録されるまでは、ログインなしで動く
