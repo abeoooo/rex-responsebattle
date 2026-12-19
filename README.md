@@ -94,7 +94,7 @@ PC    ：/host 待機画面（QR と、みんなの診断結果） → 開始ボ
 | `lib/mock.ts` | APIキーなしで使うダミーデータ | 経験者2 |
 | `app/host/page.tsx` | PC の待機画面（QR・参加者の一覧・バトル開始） | 経験者 |
 | `app/join/page.tsx` | スマホの入口（QR を読むと開く） | 経験者 |
-| `app/api/rooms/` | 部屋の API（作る・見る・「診断中」と知らせる・参加する・始める） | 経験者 |
+| `app/api/rooms/` | 部屋の API（作る・見る・「診断中」と知らせる・参加する・前に診断した人を呼ぶ・始める） | 経験者 |
 | `lib/roomStore.ts` / `lib/roomRules.ts` | 部屋の保存（データベース）と、部屋のルール（人数など） | 経験者 |
 | `lib/roomClient.ts` | 画面から部屋を使うための関数 | 経験者 |
 | `app/api/auth/` / `lib/authServer.ts` / `lib/authRules.ts` | Discord ログイン（名前とアイコンをもらう） | 経験者 |
