@@ -28,6 +28,9 @@ export type ThreadData = {
   title: string; // スレッドのタイトル
   createdBy: number; // スレッドを立てた住人の番号（1番目のレスもこの住人が書く）
   posts: ThreadPost[];
+  // 常連：今まで遊んだ人の分身のうち、このスレッドに来た人（lib/regularRules.ts）。
+  // 住人の番号は、決まった住人（residents）のあとに続く。無ければ決まった住人だけ
+  regulars?: Resident[];
 };
 
 /** 板全体 */
@@ -124,3 +127,8 @@ export const MOCK_BOARD: BoardData = {
     },
   ],
 };
+
+/** このスレッドの住人（決まった住人のあとに、このスレッドに来た常連が続く）。番号は ThreadPost の author と同じ */
+export function threadResidents(thread: Pick<ThreadData, "regulars">): Resident[] {
+  return [...MOCK_BOARD.residents, ...(thread.regulars ?? [])];
+}

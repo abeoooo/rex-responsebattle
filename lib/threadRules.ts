@@ -6,6 +6,7 @@
 //   ・AI の返事のチェックと手直し（parseGeneratedThread）
 //   ・人気のスレッドの「続き」を作ってもらうときの指示文と、返事のチェック（buildContinuePrompt / parseMorePosts）
 //   ・「通りすがり」（決まった住人ではない名無しさん）の名前と ID（authorOf）
+//   ・常連（今まで遊んだ人の分身。lib/regularRules.ts）は、決まった住人のあとの番号で書き込む。人柄（note）を AI に伝える
 // API（app/api/thread/route.ts）から使う。画面やライブラリに頼らないので、単体テスト（tests/threadRules.test.ts）もできる。
 
 import type { Resident, ThreadPost } from "@/data/thread";
@@ -89,8 +90,8 @@ export function pickTopic(random: () => number = Math.random): { kind: string; s
   };
 }
 
-/** スレッドを立てる住人の情報（画面から届く） */
-export type ThreadResident = { name: string; type: string };
+/** スレッドを立てる住人の情報。note は常連の人柄（AI にだけ伝える。決まった住人には無い） */
+export type ThreadResident = { name: string; type: string; note?: string };
 
 /** 画面から届くリクエスト */
 export type ThreadRequest = {
@@ -170,6 +171,10 @@ export const THREAD_SYSTEM_PROMPT = `あなたは、匿名掲示板「3ちゃん
 ■ 住人について
 - 決まった住人は、自分の性格タイプ（MBTI）らしい考え方・話し方をする（理屈っぽい、ノリで話す、段取りにうるさい、気をつかう、など）。
 - ただし、タイプ名やMBTIを話題にするのは「性格」板のときだけ。ほかの板では、性格は話し方や意見ににじませるだけにする。
+- 「常連」と書いてある住人は、この掲示板で遊んだ人間の分身（コテハン）。書いてある人柄と口調で書き込む。
+  常連は別々の場所から来た人どうしで、ふだんは接点がない。性格が違っても意外と話が合って仲良くなったり、からかい合ったり、同じものにハマっていて盛り上がったりと、常連どうしでよく絡む。
+  常連が2人以上いて、レスの数が足りれば、常連どうしが>>で返し合うやりとりを1往復以上入れる（意外な共通点で意気投合する、ツッコミ合う、片方がもう片方をかばう、など）。
+  常連がいるスレッドでは、レスの数が足りれば、常連は全員1回以上書き込む。人柄に書いてある趣味や興味は、話題に合うときだけ出す（毎回ねじ込まない）。
 - 通りすがりは、タイプの決まっていない一般の人。ROMってた人、たまたま来た人、ちょっと口の悪い人、初心者っぽい人など、いろいろな人にする。
 
 ■ スレッドのタイトル（40文字以内）
@@ -203,12 +208,12 @@ export const THREAD_SYSTEM_PROMPT = `あなたは、匿名掲示板「3ちゃん
 
 ■ 形式
 - レスの数と雰囲気は、注文のとおりにする。改行は \\n で書く。
-- 1件目のレスはスレッドを立てた住人が書く。スレッドを立てるのは、決まった住人のだれか。
+- 1件目のレスはスレッドを立てた住人が書く。スレッドを立てるのは、一覧の住人（常連もふくむ）のだれか。
 - createdBy と author には、書き込む人の一覧の番号を入れる。`;
 
 /** 書き込む人の一覧（決まった住人と、そのあとに続く通りすがりの番号） */
 function authorList(residents: ThreadResident[]): string {
-  const list = residents.map((r, i) => `${i}: ${r.name}（${r.type}）`).join("\n");
+  const list = residents.map((r, i) => `${i}: ${r.name}（${r.type}）${r.note ? `【常連】${r.note}` : ""}`).join("\n");
   const first = residents.length;
   return `${list}
 ${first}〜${first + GUEST_COUNT - 1}: 通りすがりの名無しさん（番号ごとに別の人。同じ人が何回書いてもよい）`;
@@ -223,7 +228,7 @@ ${authorList(req.residents)}
 もう立っているスレッド：
 ${titles}
 
-決まった住人の誰か1人が、新しいスレッドを1つ立ててください。
+住人（常連もふくむ）の誰か1人が、新しいスレッドを1つ立ててください。
 注文：
 - 板：${plan.board ? `${plan.board.label}（${plan.board.about}）` : "雑談"}
 - スレの型：${plan.kind ?? "おまかせ"}

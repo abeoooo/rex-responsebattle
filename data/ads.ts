@@ -15,8 +15,8 @@ export type VideoAd = {
   vertical?: boolean; // ショート動画（縦長）なら true
 };
 
-/** スレッドの中で、レス何件ごとに、あいだに広告をはさむか */
-export const AD_EVERY = 4;
+/** スレッドの中で、レス何件ごとに、あいだに広告をはさむか（4件ごとだとスクロールするたびに広告が出て多すぎたので、6件ごと） */
+export const AD_EVERY = 6;
 
 /**
  * 動画の広告。順番に使い回す。

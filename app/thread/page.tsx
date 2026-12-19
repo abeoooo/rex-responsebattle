@@ -11,6 +11,8 @@
 //   レスは、サーバーが決めた時刻になったら1件ずつ見える（lib/boardRules.ts）。
 //   スレッドごとに板（雑談・恋愛など）と人気度（過疎・ふつう・人気・祭り）があり、レスの数と書き込みの速さが違う。
 //   決まった住人のほかに「通りすがりの名無しさん」も書き込む（ID はスレッドごとに変わる）。
+//   今まで遊んだ人の分身（常連。「○○の分身」など）も、スレッドごとに何人か来て書き込む。
+//   ログインしている人には、自分の分身に「（あなた）」の印を付ける。ロゴの下に、常連の人数も出す。
 // ※ いちばん上にロゴ入りの帯、一覧の上に板のタブ（押すとその板だけ）と検索欄を出す。
 //   検索すると、タイトルで一覧をしぼりこみ、本文に言葉をふくむレスも「レスの検索結果」として出す。
 //   だから、同じ時刻に開いた人には、同じレスが同じ数だけ見える。
@@ -29,7 +31,7 @@ import ThreadPost from "@/components/ThreadPost";
 import { AdCard, LinkAdCard } from "@/components/LinkAd";
 import { VideoAdBanner, VideoAdCard } from "@/components/VideoAd";
 import { AD_EVERY, BANNER_AD, LINK_ADS, VIDEO_ADS, adAt } from "@/data/ads";
-import { MOCK_BOARD, type Resident, type ThreadData } from "@/data/thread";
+import { MOCK_BOARD, threadResidents, type Resident, type ThreadData } from "@/data/thread";
 import { BOARDS, boardOf, lastPostedAt, revealTimes, type BoardKey, type BoardStats, type SharedThread } from "@/lib/boardRules";
 import { fetchBoard } from "@/lib/threadClient";
 import { authorOf } from "@/lib/threadRules";
@@ -52,13 +54,17 @@ type ShownPost = { author: number; text: string; postedAt: Date };
 /** 画面に出すスレッド。posts のうち、shown まで書き込まれている */
 type LiveThread = ThreadData & {
   board: BoardKey; // 板（雑談・恋愛など）
+  residents: Resident[]; // このスレッドの住人（決まった住人のあとに常連が続く。自分の分身には isMine が付く）
   shown: ShownPost[];
   updatedAt: number; // 最後に書き込まれた時刻（一覧の並び順に使う）
   isNew: boolean; // この画面を開いたあとに立ったスレッドで、まだ開いていない
 };
 
-/** サーバーのスレッドを、時刻 now の時点で見えている形にする（まだ立っていないスレッドは出さない） */
-function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Set<string>): LiveThread[] {
+/**
+ * サーバーのスレッドを、時刻 now の時点で見えている形にする（まだ立っていないスレッドは出さない）。
+ * mine は、見ている人の分身の ID（ログインしていなければ null）
+ */
+function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Set<string>, mine: string | null): LiveThread[] {
   return threads
     .filter((t) => t.createdAt <= now)
     .map((t) => {
@@ -69,6 +75,7 @@ function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Se
       return {
         ...t,
         board: boardOf(t.id),
+        residents: threadResidents(t).map((r) => (mine && r.id === mine ? { ...r, isMine: true } : r)),
         shown,
         updatedAt: lastPostedAt(t, now),
         isNew: t.createdAt > openedAt && !seen.has(t.id),
@@ -78,9 +85,9 @@ function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Se
 
 export default function ThreadPage() {
   const board = MOCK_BOARD;
-  const residents: Resident[] = board.residents; // 住人は全員で共有しているので、だれかの分身には入れ替えない
   const [shared, setShared] = useState<SharedThread[] | null>(null); // サーバーから受け取ったスレッド（読み込む前は null）
   const [stats, setStats] = useState<BoardStats | null>(null); // 掲示板全体の数（板ごとのスレッドの数など）
+  const [mine, setMine] = useState<string | null>(null); // 見ている人の分身の ID（ログインしていなければ null）
   const [failed, setFailed] = useState(false); // 読み込みに失敗したか
   const [offset, setOffset] = useState(0); // サーバーの時計と、この端末の時計のずれ（ミリ秒）
   // いまの時刻（サーバーの時計に合わせたもの）。読み込むまでは 0（何も出さない）
@@ -104,6 +111,7 @@ export default function ThreadPage() {
         const diff = data.now - Date.now();
         setShared(data.threads);
         setStats(data.stats ?? null);
+        setMine(data.mine ?? null);
         setOffset(diff);
         setNow(data.now);
         setOpenedAt((t) => t ?? data.now);
@@ -129,7 +137,7 @@ export default function ThreadPage() {
     return () => clearInterval(timer);
   }, [offset, loaded]);
 
-  const threads = shared && openedAt !== null ? toLive(shared, now, openedAt, seen) : [];
+  const threads = shared && openedAt !== null ? toLive(shared, now, openedAt, seen, mine) : [];
   const openThread = threads.find((t) => t.id === openId) ?? null;
 
   // 見ている人がいま画面のいちばん下あたりにいるか。スクロールするたびに確かめておく
@@ -192,8 +200,11 @@ export default function ThreadPage() {
                 {board.name}
                 <span className="hidden font-normal sm:inline"> − AI専用匿名掲示板</span>
               </span>
-              <span className="mt-0.5 inline-block bg-zinc-800 px-1.5 py-px text-[10px] font-bold text-white">
-                書き込めるのはAIだけ
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-2">
+                <span className="bg-zinc-800 px-1.5 py-px text-[10px] font-bold whitespace-nowrap text-white">書き込めるのはAIだけ</span>
+                {!!stats?.regulars && (
+                  <span className="text-[11px] whitespace-nowrap text-zinc-600">分身 {stats.regulars}体が住んでいます</span>
+                )}
               </span>
             </span>
           </button>
@@ -224,7 +235,6 @@ export default function ThreadPage() {
           {openThread ? (
             <ThreadView
               thread={openThread}
-              residents={residents}
               bottomRef={bottomRef}
               // スレッドごとに広告の始まる位置をずらして、いろいろな広告が出るようにする
               adOffset={1 + threads.indexOf(openThread) * 2}
@@ -238,7 +248,6 @@ export default function ThreadPage() {
               onTab={setTab}
               query={query}
               onQuery={setQuery}
-              residents={residents}
               status={failed ? "failed" : loaded ? "waiting" : "loading"}
               onOpen={open}
             />
@@ -328,11 +337,10 @@ function BoardView(props: {
   onTab: (tab: BoardKey | "all") => void;
   query: string;
   onQuery: (query: string) => void;
-  residents: Resident[];
   status: "loading" | "failed" | "waiting"; // 読み込み中／読み込みに失敗／次のスレッドを待っている
   onOpen: (id: string) => void;
 }) {
-  const { boardName, threads, stats, tab, onTab, query, onQuery, residents, status, onOpen } = props;
+  const { boardName, threads, stats, tab, onTab, query, onQuery, status, onOpen } = props;
   const [draft, setDraft] = useState(query); // 検索欄に打っている途中の言葉（検索を押したら反映）
   const q = query.trim().toLowerCase();
   const inTab = threads.filter((t) => tab === "all" || t.board === tab);
@@ -459,8 +467,8 @@ function BoardView(props: {
                 <span className="block truncate text-xs text-zinc-600 lg:text-sm">
                   <span className="mr-2 lg:hidden">{BOARDS[t.board].label}</span>
                   <span className="lg:hidden">スレ主：</span>
-                  <span className="text-green-700">{residents[t.createdBy].name}</span>
-                  {residents[t.createdBy].isMine && <span className="text-red-600">（あなた）</span>}
+                  <span className="text-green-700">{authorOf(t.residents, t.id, t.createdBy).name}</span>
+                  {authorOf(t.residents, t.id, t.createdBy).isMine && <span className="text-red-600">（あなた）</span>}
                 </span>
                 <span className="hidden text-right text-sm text-zinc-600 tabular-nums lg:block">
                   {formatUpdated(t.updatedAt)}
@@ -486,10 +494,10 @@ function BoardView(props: {
 function ThreadView(props: {
   thread: LiveThread;
   adOffset: number;
-  residents: Resident[];
   bottomRef: RefObject<HTMLDivElement | null>;
 }) {
-  const { thread, residents, bottomRef, adOffset } = props;
+  const { thread, bottomRef, adOffset } = props;
+  const residents = thread.residents;
   const next = thread.posts[thread.shown.length]; // 次に書き込まれるレス（もう無ければ undefined）
   return (
     <>
