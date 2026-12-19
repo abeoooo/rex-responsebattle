@@ -30,6 +30,11 @@ export default function JoinPage() {
       const query = new URLSearchParams(window.location.search);
       const failed = query.get("login") === "failed";
       const code = query.get("room");
+      if (query.get("login") === "expired") {
+        // Discord の「診断へ進む」リンクが古かった（10分で切れる）
+        setError("リンクの期限が切れました。Discord の「診断を始める」ボタンを、もう一度押してください。");
+        return;
+      }
       if (!code) {
         setError(
           failed

@@ -69,6 +69,7 @@ npm run dev
 ```
 PC    ：/host 待機画面（QR と、みんなの診断結果） → 開始ボタン → /battle
 スマホ：QR を読む → /join?room=部屋コード →（Discord でログイン）→ / トップ → 診断 → 分身を部屋に送る
+スマホ（Discord のボタンから入るとき）：QR を読む → Discord のチャンネル → 「診断を始める」ボタン → / トップ → 診断 → 分身を部屋に送る
 ```
 
 - 待機画面とスマホの画面は、レスバだとばれないように「MBTI 風の性格診断」に見せている（バトルが始まるまで内緒）。画面の文言に「分身」「レスバ」「バトル」などを入れない
@@ -98,6 +99,7 @@ PC    ：/host 待機画面（QR と、みんなの診断結果） → 開始ボ
 | `lib/roomClient.ts` | 画面から部屋を使うための関数 | 経験者 |
 | `app/api/auth/` / `lib/authServer.ts` / `lib/authRules.ts` | Discord ログイン（名前とアイコンをもらう） | 経験者 |
 | `lib/authClient.ts` | 画面からログイン中の人（名前・アイコン）を調べる関数 | 経験者 |
+| `app/api/discord/` / `lib/discordRules.ts` | Discord のチャンネルに出す「診断を始める」ボタン（押すと、名前とアイコン付きで参加できる） | 経験者 |
 | `types/index.ts` | 型定義（Avatar / Turn / Battle） | 経験者（変えるときは全員に共有） |
 | `context/GameContext.tsx` | 画面をまたいでデータを保持する仕組み | 経験者 |
 

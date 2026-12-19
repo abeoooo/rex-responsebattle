@@ -66,6 +66,12 @@ async function getDb(): Promise<D1> {
     if (!has("discord_id")) await db.prepare(`ALTER TABLE participants ADD COLUMN discord_id TEXT`).run();
     if (!has("user")) await db.prepare(`ALTER TABLE participants ADD COLUMN user TEXT`).run();
 
+    //   invite_url … Discord に入口のボタンを出したチャンネルの URL（部屋の表に足した列）
+    const { results: roomColumns } = await db.prepare(`SELECT name FROM pragma_table_info('rooms')`).all<{ name: string }>();
+    if (!roomColumns.some((column) => column.name === "invite_url")) {
+      await db.prepare(`ALTER TABLE rooms ADD COLUMN invite_url TEXT`).run();
+    }
+
     schemaReady = true;
   }
   return db;
@@ -82,7 +88,7 @@ export async function createRoom(): Promise<Room> {
       .bind(code, Date.now())
       .run();
     if (result.meta.changes === 1) {
-      return { code, status: "waiting", maxPlayers: MAX_PLAYERS, participants: [] };
+      return { code, status: "waiting", maxPlayers: MAX_PLAYERS, participants: [], inviteUrl: null };
     }
   }
   throw new Error("部屋コードを作れませんでした");
@@ -91,7 +97,10 @@ export async function createRoom(): Promise<Room> {
 /** 部屋を読み出す。なければ null */
 export async function getRoom(code: string): Promise<Room | null> {
   const db = await getDb();
-  const room = await db.prepare(`SELECT code, status FROM rooms WHERE code = ?`).bind(code).first<{ code: string; status: RoomStatus }>();
+  const room = await db
+    .prepare(`SELECT code, status, invite_url FROM rooms WHERE code = ?`)
+    .bind(code)
+    .first<{ code: string; status: RoomStatus; invite_url: string | null }>();
   if (!room) return null;
 
   const { results } = await db
@@ -105,7 +114,13 @@ export async function getRoom(code: string): Promise<Room | null> {
     joinedAt: row.joined_at,
     user: row.user ? (JSON.parse(row.user) as RoomUser) : null,
   }));
-  return { code: room.code, status: room.status, maxPlayers: MAX_PLAYERS, participants };
+  return { code: room.code, status: room.status, maxPlayers: MAX_PLAYERS, participants, inviteUrl: room.invite_url };
+}
+
+/** 部屋に、Discord のチャンネルの URL を覚えさせる（待機画面の QR が、その URL に変わる） */
+export async function setRoomInviteUrl(code: string, inviteUrl: string): Promise<void> {
+  const db = await getDb();
+  await db.prepare(`UPDATE rooms SET invite_url = ? WHERE code = ?`).bind(inviteUrl, code).run();
 }
 
 /** 参加できなかった理由。not_found = 部屋がない、started = もう始まっている、full = 満員 */

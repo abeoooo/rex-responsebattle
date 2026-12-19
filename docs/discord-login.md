@@ -37,6 +37,42 @@ DISCORD_CLIENT_ID=コピーした ID
 DISCORD_CLIENT_SECRET=発行した Secret
 ```
 
+## Discord のチャンネルのボタンから入る（おすすめ）
+
+上の「Discord でログイン」は、iPhone ではブラウザの中で開くので、メールアドレスとパスワードを聞かれることがあります
+（Discord が、ログイン用のリンクからはアプリを開かない設定にしているため。こちらでは変えられません）。
+
+そこで、Discord のチャンネルに「診断を始める」ボタンを出して、そこから入ってもらう方法を用意しています。
+ボタンを押した時点で、誰が押したかを Discord が教えてくれるので、**パスワードの入力は要りません**。
+
+```
+QR を読む → Discord のアプリでチャンネルが開く → 「診断を始める」を押す
+→ 自分にだけ見える返事の「診断へ進む」を押す → 名前とアイコンが入った状態で診断が始まる
+```
+
+### 準備（最初に1回）
+1. https://discord.com/developers/applications でアプリを開き、**General Information** の **Interactions Endpoint URL** に次を入れて保存する
+   - `https://rex-responsebattle.shiomizu.workers.dev/api/discord/interactions`
+   - 保存のときに Discord が確かめに来る。「検証できませんでした」と出たら、公開先に `DISCORD_PUBLIC_KEY` が入っているか確認する（`wrangler.jsonc`）
+2. コマンドを Discord に登録する（何回やっても同じ結果になる）
+   ```bash
+   curl -X POST https://rex-responsebattle.shiomizu.workers.dev/api/discord/setup
+   ```
+3. アプリをサーバーに追加する。次の URL を開いて、追加先のサーバーを選ぶ（**「サーバー管理」の権限が必要**）
+   - `https://discord.com/oauth2/authorize?client_id=アプリのID&scope=applications.commands`
+   - 追加されるのはコマンドだけ。bot がメンバーとして入ることはない
+
+### 当日の使い方（司会の人）
+1. PC で `/host` を開く。画面に 4 文字の部屋コードが出る
+2. Discord の、参加者が全員見られるチャンネルで `/タイプ診断 コード:部屋コード` と打つ
+3. そのチャンネルに「診断を始める」ボタンが出て、PC の QR が、そのチャンネルを開くものに切り替わる
+4. 参加者は、QR を読んで、ボタンを押す
+
+- コマンドを使えるのは、最初は「サーバー管理」の権限がある人だけ。変えるときは、サーバー設定 →「連携サービス」→ アプリの「管理」
+- ボタンのメッセージは、そのチャンネルを見られる全員に見える。会場の人だけが見られるチャンネルに出す
+- 「診断へ進む」のリンクは 10 分で切れる。切れたら、もう一度「診断を始める」を押す
+- Discord に出す文言には、レスバだと分かる言葉を入れていない（`lib/discordRules.ts`。テストでも確かめている）
+
 ## 画面から使う
 
 ログインしている人の名前とアイコンは、`lib/authClient.ts` の `fetchMe()` で取れます（使い方はファイルの先頭に書いてあります）。

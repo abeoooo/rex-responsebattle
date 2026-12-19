@@ -9,9 +9,12 @@ import {
   discordIconUrl,
   readCookie,
   safeNextPath,
+  TICKET_MAX_AGE_SEC,
   signSession,
+  signTicket,
   toSessionUser,
   verifySession,
+  verifyTicket,
   type SessionUser,
 } from "../lib/authRules.ts";
 
@@ -103,4 +106,43 @@ test("セッション：形がおかしいものは通らない", async () => {
   assert.equal(await verifySession("abc", SECRET), null);
   assert.equal(await verifySession("a.b.c", SECRET), null);
   assert.equal(await verifySession("!!!.???", SECRET), null);
+});
+
+// ===== 入場チケット（Discord のボタンを押した人に渡すリンク） =====
+
+test("チケット：作ったものは、同じ鍵で確かめると「誰が・どの部屋に」に戻る", async () => {
+  const user = toSessionUser({ id: USER.id, username: "taro", global_name: "たろう", avatar: HASH });
+  assert.ok(user);
+  const ticket = await signTicket(user, "K7QM", SECRET);
+  assert.deepEqual(await verifyTicket(ticket, SECRET), { user, roomCode: "K7QM" });
+});
+
+test("チケット：初期アイコンの人も、元に戻る", async () => {
+  const ticket = await signTicket(USER, "K7QM", SECRET);
+  assert.deepEqual(await verifyTicket(ticket, SECRET), { user: USER, roomCode: "K7QM" });
+});
+
+test("チケット：10分で切れる。書き換えたもの・鍵が違うものは通らない", async () => {
+  const now = Date.now();
+  const ticket = await signTicket(USER, "K7QM", SECRET, now);
+  assert.ok(await verifyTicket(ticket, SECRET, now + (TICKET_MAX_AGE_SEC - 1) * 1000));
+  assert.equal(await verifyTicket(ticket, SECRET, now + (TICKET_MAX_AGE_SEC + 1) * 1000), null);
+  assert.equal(await verifyTicket(ticket, "another-secret", now), null);
+  assert.equal(await verifyTicket(`${ticket}x`, SECRET, now), null);
+});
+
+test("チケット：セッションの文字列は、チケットとしては通らない（用途が違うものを使い回せない）", async () => {
+  const session = await signSession(USER, SECRET);
+  assert.equal(await verifyTicket(session, SECRET), null);
+  const ticket = await signTicket(USER, "K7QM", SECRET);
+  assert.equal(await verifySession(ticket, SECRET), null);
+});
+
+test("チケット：名前が長くても、リンクが Discord の上限（512文字）に収まる", async () => {
+  // いちばん長くなる場合：絵文字20文字の名前 ＋ 動くアイコン ＋ 長い ID
+  const user = toSessionUser({ id: "9".repeat(20), username: "x", global_name: "👨‍👩‍👧‍👦".repeat(20), avatar: `a_${HASH}` });
+  assert.ok(user);
+  const ticket = await signTicket(user, "K7QM", SECRET);
+  const url = `https://rex-responsebattle.shiomizu.workers.dev/api/auth/discord/ticket?t=${ticket}`;
+  assert.ok(url.length <= 512, `リンクが長すぎます（${url.length}文字）。Discord のボタンに入りません`);
 });
