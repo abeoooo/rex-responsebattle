@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_HP, attackMultiplier, calcDamage, decideWinner, finishBattle, hpTimeline, isKnockedOut, mentalFactor, opponentOf } from "../lib/battle.ts";
+import { MAX_HP, attackMultiplier, calcDamage, decideWinner, hpTimeline, mentalFactor, opponentOf } from "../lib/battle.ts";
 import { makeAvatar, makeTurn } from "./helpers.ts";
 
 // 小数の計算はわずかにずれることがあるので、「ほぼ同じ」なら OK とする
@@ -107,21 +107,4 @@ test("勝敗：HPが同じなら引き分け", () => {
 
 test("勝敗：発言が1つもなければ引き分け", () => {
   assert.equal(decideWinner([]), "draw");
-});
-
-// ===== 決着（HPが0になるまで続く） =====
-
-test("決着：HPが0になった発言で打ち切り、その後の発言は捨てる", () => {
-  const turns = finishBattle([makeTurn(0, 60), makeTurn(1, 10), makeTurn(0, 50), makeTurn(1, 10)]);
-  assert.equal(turns.length, 3); // 3番目の発言でプレイヤー2のHPが0になる
-  assert.equal(isKnockedOut(turns), true);
-  assert.equal(decideWinner(turns), 0);
-});
-
-test("決着：誰もHPが0にならなければ、最後の発言で相手を倒す（終わらないバトルを防ぐ）", () => {
-  const turns = finishBattle([makeTurn(0, 10), makeTurn(1, 20)]);
-  assert.equal(turns.length, 2);
-  assert.equal(turns[1].damage, MAX_HP); // プレイヤー1のHPは100残っていたので、100ダメージになる
-  assert.deepEqual(hpTimeline(turns).at(-1), [0, 90]);
-  assert.equal(decideWinner(turns), 1);
 });

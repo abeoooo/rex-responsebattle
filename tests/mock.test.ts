@@ -5,21 +5,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mockTurns } from "../lib/mock.ts";
-import { TURNS_PER_CALL } from "../lib/prompt.ts";
+import { ROUNDS } from "../lib/prompt.ts";
 
-test("ダミー：何も指定しなければ、AIに1回で作らせる数（TURNS_PER_CALL）と同じ数の発言を作る", () => {
-  assert.equal(mockTurns().length, TURNS_PER_CALL);
+test("ダミー：発言の数が「往復数 × 2」と同じ", () => {
+  assert.equal(mockTurns().length, ROUNDS * 2);
 });
 
 test("ダミー：プレイヤー1 → プレイヤー2 の順に交互に話す", () => {
   mockTurns().forEach((t, i) => {
     assert.equal(t.speaker, i % 2, `${i + 1}番目の発言の speaker が ${t.speaker} です（${i % 2} のはず）`);
-  });
-});
-
-test("ダミー：続きを作るとき（start に発言数を渡す）も、交互の順番がつながる", () => {
-  mockTurns(3, 4).forEach((t, i) => {
-    assert.equal(t.speaker, (3 + i) % 2, `続きの${i + 1}番目の発言の speaker が ${t.speaker} です`);
   });
 });
 

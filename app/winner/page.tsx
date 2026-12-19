@@ -1,6 +1,6 @@
 // このファイルは何をするか：
 // 勝敗表示画面（/winner）。バトル画面と同じ黒背景で、SNSの投稿スレッド風に結果を見せる。
-// 1. 勝者の「決め台詞」（相手のHPを0にした発言）を投稿のように大きく表示
+// 1. 勝者の最後の発言を「決め台詞」として投稿のように大きく表示
 // 2. その投稿への返信として、審判の勝利宣言を表示
 // 3. 2人の残りHP・与えたダメージ・発言数を並べる
 // 「もう一回」でトップ画面へ戻る。
@@ -52,7 +52,9 @@ export default function WinnerPage() {
   const isDraw = battle.winner === "draw";
   const winnerIndex = isDraw ? null : (battle.winner as PlayerIndex);
   const winner = winnerIndex === null ? null : avatars[winnerIndex];
-  const lastTurn = turns.at(-1); // 決着がついた発言 = 勝者の決め台詞
+  // 勝者が最後にした発言 = 決め台詞
+  const lastTurn = winnerIndex === null ? undefined : turns.filter((t) => t.speaker === winnerIndex).at(-1);
+  const knockedOut = winnerIndex !== null && finalHp[winnerIndex === 0 ? 1 : 0] === 0; // 相手のHPを0にしたか
 
   const again = () => {
     reset();
@@ -80,7 +82,7 @@ export default function WinnerPage() {
                   </p>
                   <p className="text-xs font-bold text-amber-400">👑 WINNER</p>
                   <p className="mt-2 text-xl font-bold leading-snug">{lastTurn.text}</p>
-                  <p className="mt-2 text-xs text-zinc-500">決め台詞 · {turns.length}発言目でKO</p>
+                  <p className="mt-2 text-xs text-zinc-500">決め台詞 · {knockedOut ? "KO勝ち" : "判定勝ち（残りHPが多い）"}</p>
                 </div>
               </article>
 
