@@ -1,5 +1,6 @@
 // このファイルは何をするか：
-// 診断の結果画面（/result）。自分の性格タイプ（4文字）・タイプの説明・4つの軸のスコアをカードで表示する。
+// 診断の結果画面（/result）。自分の性格タイプ（4文字）・タイプのキャラ・タイプの説明・4つの軸のスコアをカードで表示する。
+// キャラ（名前・口ぐせ・イラスト）は data/characters.ts から、タイプに合わせて選ぶ。
 //
 // ※ レスバ（口論バトル）のことは、会場の画面でバトルが始まるまで内緒にする。
 //   なので、この画面は「ただの MBTI 風の性格診断の結果」に見せる。
@@ -19,6 +20,7 @@ import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
+import { GROUP_COLORS, characterOf } from "@/data/characters";
 import { fetchMe } from "@/lib/authClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, strengthOf, type AxisKey } from "@/lib/diagnosis";
 import { getJoinedRoomCode, submitAvatarToRoom } from "@/lib/roomClient";
@@ -146,15 +148,31 @@ async function trySend(avatar: Avatar): Promise<string | null> {
 function ResultCard({ avatar, colors, iconUrl }: { avatar: Avatar; colors: typeof COLORS; iconUrl: string | null }) {
   const p = avatar.profile;
   const archetype = archetypeOf(p.scores);
+  const character = characterOf(p.type); // タイプのキャラ。見つからないとき（タイプがおかしい）は出さない
+  const [imageFailed, setImageFailed] = useState(false); // キャラの絵が読めなかったら、絵だけ隠す
+  const groupColor = character ? GROUP_COLORS[character.group].hex : undefined; // キャラの型の色（飾りの丸に使う）
 
   return (
     <div className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900">
-      {/* 上半分：丸を重ねた飾りと、大きなタイプ（4文字） */}
-      <div className="relative flex h-44 flex-col items-center justify-center overflow-hidden">
-        <div className={`absolute -top-16 -left-10 size-48 rounded-full ${colors.circleA}`} />
+      {/* 上半分：丸を重ねた飾りと、キャラの絵・大きなタイプ（4文字）・キャラの名前と口ぐせ */}
+      <div className="relative flex flex-col items-center justify-center overflow-hidden px-4 pt-4 pb-5">
+        <div className={`absolute -top-16 -left-10 size-48 rounded-full ${colors.circleA}`} style={groupColor ? { backgroundColor: groupColor } : undefined} />
         <div className={`absolute -right-12 -bottom-20 size-44 rounded-full ${colors.circleB}`} />
+        {character && !imageFailed && (
+          // public/ に置いたキャラの絵。透明な背景の PNG なので、そのまま重ねて出す
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={character.image}
+            alt={character.name}
+            width={512}
+            height={512}
+            onError={() => setImageFailed(true)}
+            className="relative size-56 object-contain drop-shadow-lg"
+          />
+        )}
         <p className="relative text-6xl font-black tracking-wider text-zinc-900 drop-shadow-lg dark:text-white">{p.type}</p>
-        <p className="relative mt-1 text-xl font-black text-zinc-900 drop-shadow-lg dark:text-white">{p.archetype}</p>
+        <p className="relative mt-1 text-xl font-black text-zinc-900 drop-shadow-lg dark:text-white">{character?.name ?? p.archetype}</p>
+        {character && <p className="relative mt-1 text-sm font-bold text-zinc-700 dark:text-zinc-300">「{character.catchphrase}」</p>}
       </div>
 
       {/* 下半分：タイプの説明と、4つの軸のスコア */}
