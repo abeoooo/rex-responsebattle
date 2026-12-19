@@ -69,6 +69,7 @@ npm run deploy
 3. develop に何かマージされると、「Actions」タブの「Deploy」が動いて公開されます（3〜4 分）。「Run workflow」ボタンで手動でも動かせます
 
 - 登録する前は、公開せずにそのまま終わります（❌ にはなりません）。
+- 公開に失敗すると、Discord に「❌ Cloudflare への公開に失敗しました」と通知が出ます。公開先は前の内容のまま残ります。
 - トークンを止めたいときは、Cloudflare の「API Tokens」の画面で削除します。
 
 ## 本物の AI で動かす
