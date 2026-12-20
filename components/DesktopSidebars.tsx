@@ -30,8 +30,10 @@ export function LeftSidebar({
   finished,
   onResult,
   resultLabel = "結果を見る",
+  canPost = true,
   className = "",
 }: {
+  canPost?: boolean; // ポストできるか。見るだけモードでは false（青いボタンを出さない）
   resultLabel?: string; // 終わったあとのボタンの文字（投票中は「投票へ」）
   items: SideNavItem[];
   me: { name: string; handle: string; color: string }; // 自分（プレイヤー1）
@@ -68,16 +70,18 @@ export function LeftSidebar({
           </button>
         ))}
 
-        {/* 大きな青いボタン（終わったら結果画面へ） */}
-        <button
-          onClick={finished ? onResult : undefined}
-          className={`mt-4 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[#1d9bf0] text-[17px] font-bold text-white shadow-lg xl:w-[233px] ${
-            finished ? "hover:bg-[#1a8cd8]" : "cursor-default"
-          }`}
-        >
-          <span className="hidden xl:inline">{finished ? tl(lang, resultLabel) : tl(lang, "ポストする")}</span>
-          <span className="text-2xl xl:hidden">{finished ? "🏆" : "+"}</span>
-        </button>
+        {/* 大きな青いボタン（終わったら結果画面へ）。見るだけモードでは出さない */}
+        {canPost && (
+          <button
+            onClick={finished ? onResult : undefined}
+            className={`mt-4 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[#1d9bf0] text-[17px] font-bold text-white shadow-lg xl:w-[233px] ${
+              finished ? "hover:bg-[#1a8cd8]" : "cursor-default"
+            }`}
+          >
+            <span className="hidden xl:inline">{finished ? tl(lang, resultLabel) : tl(lang, "ポストする")}</span>
+            <span className="text-2xl xl:hidden">{finished ? "🏆" : "+"}</span>
+          </button>
+        )}
       </div>
 
       {/* 自分のアカウント */}

@@ -26,13 +26,18 @@
 // PC はスレッドを開いた時刻を部屋に送り、スマホはそれを1秒ごとに見に行く（端末ごとの時計のズレはサーバーの時計で直す）。
 // スマホは、PC が開始を押したらすぐこの画面に来て、スレッドを開いた状態で待つ。PC は、レスバができる前から
 // 「出る人」と「最初のつぶやき」を部屋に送るので、AI が作っている間も、スマホに同じつぶやきと「返事を考えています」が出る。
+// 見るだけモード（URL に ?browse=1。lib/browseMode.ts）：待機画面の「Disstter を見る」から開く。
+//   ポストする欄を出さず、レスバも作らない（AI を呼ばない）。タイムラインに、ほかの人たちの今までのレスバを多めに流す。
+//   スマホで見ている間に会場でレスバが始まったら、結果画面（/result）に戻る（そこから、いつもどおりこの画面のレスバへ移る）。
+//   ここから掲示板へ移っていても同じように戻す（components/RoomStartWatcher.tsx）。
+//   見るだけモードと本番のレスバでは、画面を作り直す（BattlePage の key）ので、状態は混ざらない。
 // スマホとパソコンで見た目を変える：スマホは下にナビゲーション、パソコン（画面が広いとき）は
 // 左にナビゲーション・右にトレンドの列を出す（components/DesktopSidebars.tsx）。
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import CommunityNote, { SHOW_DELAY_MS as NOTE_DELAY_MS } from "@/components/CommunityNote";
 import { AdPostView, FillerPost, SimplePost } from "@/components/FillerPost";
 import { LeftSidebar, RightSidebar } from "@/components/DesktopSidebars";
@@ -67,11 +72,20 @@ import {
   type Trend,
 } from "@/components/timelineFillers";
 import { useGame } from "@/context/GameContext";
-import { fetchRoomProgress, getBattleRoomCode, getWatchRoomCode, sendThreadOpenedAt, shareBattleToRoom, sharePendingToRoom } from "@/lib/roomClient";
+import { GUEST_AVATAR, isBrowseSearch } from "@/lib/browseMode";
+import {
+  fetchRoomProgress,
+  getBattleRoomCode,
+  getWatchRoomCode,
+  sendThreadOpenedAt,
+  shareBattleToRoom,
+  sharePendingToRoom,
+} from "@/lib/roomClient";
 import { FIRST_TURN_DELAY_MS, TURN_INTERVAL_MS, turnDueAt } from "@/lib/sharedBattle";
 import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } from "@/lib/players";
 import { ROUNDS } from "@/lib/prompt";
 import ThemeStyle from "@/components/ThemeStyle";
+import RoomStartWatcher from "@/components/RoomStartWatcher";
 import SettingsPanel from "@/components/SettingsPanel";
 import { postCountLabel, tl, useLang, useSettings } from "@/lib/settings";
 import PostActions from "@/components/PostActions";
@@ -267,21 +281,54 @@ function OpeningComposer({ name, onSubmit }: { name: string; onSubmit: (text: st
 }
 
 export default function BattlePage() {
+  // URL を読む部品（BattleByMode）は Suspense で囲む。Next.js の決まりで、囲まないと本番ビルドが通らない
+  // （サーバーで先に作っておくときは URL の ? 以降が分からないので、ここから下はブラウザで作る。もともとブラウザで開くまで何も出さない画面）
+  return (
+    <Suspense fallback={null}>
+      <BattleByMode />
+    </Suspense>
+  );
+}
+
+/** URL を見て、見るだけモードか本番のレスバかを決めて出す */
+function BattleByMode() {
+  // 見るだけモードか（URL に ?browse=1）。
+  // window.location ではなく useSearchParams で読む：結果画面からボタンで移ってきた瞬間は、window.location がまだ前の画面の URL のままで、
+  // 「見るだけモードではない」と読み違える（すると、レスバが無いのでトップへ戻されてしまう）
+  const browse = isBrowseSearch(useSearchParams().toString());
+  // key を変える：見るだけモードと本番のレスバで、画面を最初から作り直す。
+  // この Next.js は前の画面の状態を残すので（next.config の cacheComponents）、そのままだと、見るだけモードで開いていた画面
+  // （開いていたスレッドなど）が、本番のレスバに持ち越されてしまう
+  return <BattleScreen key={browse ? "browse" : "battle"} browse={browse} />;
+}
+
+function BattleScreen({ browse }: { browse: boolean }) {
   const router = useRouter();
-  const { avatars, opening, battle, myAvatar, loaded, setOpening, setBattle } = useGame();
-  // 部屋のレスバか（終わったら投票）。sessionStorage を読むので、ブラウザで開いてから確かめる（サーバーでは null）
-  const voteRoom = useSyncExternalStore(noSubscribe, voteRoomCode, () => null);
-  const watchUrl = useSyncExternalStore(noSubscribe, watchUrlForPc, () => null);
-  const isWatcher = useSyncExternalStore(noSubscribe, () => getWatchRoomCode() !== null, () => false); // スマホ（PC のレスバを見ている側）か
+  const game = useGame();
+  const { myAvatar, loaded, setOpening, setBattle } = game;
+  // 見るだけモードでは、自分のレスバは無いものとして扱う（前のレスバが残っていても使わない。書き換えもしない）。
+  // 「自分」は、診断した人ならその分身、していない人（PC の待機画面から開いた人）はゲスト
+  const browseAvatars = useMemo(() => [myAvatar ?? GUEST_AVATAR], [myAvatar]);
+  const avatars = browse ? browseAvatars : game.avatars;
+  const opening = browse ? null : game.opening;
+  const battle = browse ? null : game.battle;
+  const isGuest = browse && !myAvatar; // 診断していない人が見ている
+  // 部屋のレスバか（終わったら投票）。sessionStorage を読むので、ブラウザで開いてから確かめる（サーバーでは null）。
+  // 見るだけモードでは、部屋とは関係なく見せる（投票も、観客用の QR も出さない）
+  const voteRoom = useSyncExternalStore(noSubscribe, () => (browse ? null : voteRoomCode()), () => null);
+  const watchUrl = useSyncExternalStore(noSubscribe, () => (browse ? null : watchUrlForPc()), () => null);
+  const isWatcher = useSyncExternalStore(noSubscribe, () => !browse && getWatchRoomCode() !== null, () => false); // スマホ（PC のレスバを見ている側）か
+  // 見るだけモードで、前の画面に戻れるか（スマホの結果画面から来たとき。PC の待機画面からは別のタブで開くので、戻る先が無い）
+  const canGoBack = useSyncExternalStore(noSubscribe, () => window.history.length > 1, () => false);
   const [error, setError] = useState<string | null>(null);
   // ほかの人たちの今までのレスバ（タイムラインに流す）。取れなくても画面は普通に出す
   const [pastFetched, setPastFetched] = useState<{ at: number; list: PastBattle[] }>({ at: 0, list: [] });
   useEffect(() => {
-    fetch("/api/battles")
+    fetch(browse ? "/api/battles?all=1" : "/api/battles") // 見るだけモードでは、多めにもらう
       .then((res) => (res.ok ? res.json() : []))
       .then((list) => setPastFetched({ at: Date.now(), list: Array.isArray(list) ? list : [] }))
       .catch(() => setPastFetched({ at: Date.now(), list: [] }));
-  }, []);
+  }, [browse]);
   // 掲示板（3ちゃんねる）でいま伸びているスレッド。「3ch速報」のまとめ投稿としてタイムラインとトレンドに流す。取れなくても画面は普通に出す
   const [matome, setMatome] = useState<{ at: number; items: MatomeItem[] }>({ at: 0, items: [] });
   useEffect(() => {
@@ -391,7 +438,7 @@ export default function BattlePage() {
   //   レスバができたら … それを受け取って、PC と同じタイミングで発言を出す
   useEffect(() => {
     const code = getWatchRoomCode();
-    if (!code || (battle && threadAt !== null)) return;
+    if (browse || !code || (battle && threadAt !== null)) return; // 見るだけモードでは、部屋のレスバを受け取らない
     const timer = setInterval(() => {
       fetchRoomProgress(code)
         .then(({ watched, pending }) => {
@@ -408,21 +455,21 @@ export default function BattlePage() {
         .catch(() => {}); // 一時的な通信エラーは無視して、次の回でやり直す
     }, WATCH_POLL_MS);
     return () => clearInterval(timer);
-  }, [battle, threadAt, opening, setOpening, setBattle]);
+  }, [browse, battle, threadAt, opening, setOpening, setBattle]);
 
   // スマホ：開いたらすぐスレッドを出す（PC と同じ画面。タイムラインからスレッドを押す手間をなくす）
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- スマホかどうかは、ブラウザで開いてからしかわからない
-    if (getWatchRoomCode()) setView((v) => (v.name === "home" ? { name: "thread" } : v));
-  }, []);
+    if (!browse && getWatchRoomCode()) setView((v) => (v.name === "home" ? { name: "thread" } : v));
+  }, [browse]);
 
   // PC（部屋のレスバ）：レスバができる前に、出る人と最初のつぶやき（まだなら null）を部屋に送る。
   // スマホはこれを見て、AI がレスバを作っている間も、PC と同じ画面（最初のつぶやきと「返事を考えています」）を出す
   useEffect(() => {
     const code = getBattleRoomCode();
-    if (!code || getWatchRoomCode() || !avatars || battle) return;
+    if (browse || !code || getWatchRoomCode() || !avatars || battle) return;
     sharePendingToRoom(code, { avatars, opening }).catch(() => {}); // 送れなくても、PC の画面はそのまま進める
-  }, [avatars, opening, battle]);
+  }, [browse, avatars, opening, battle]);
 
   // PC：スレッドを開いたら、その時刻（サーバーの時計に直したもの）を部屋に送る（スマホがこれに合わせる）。
   // レスバを部屋に送れたあとで送る（送れていなければ、スマホにはレスバ自体が届いていない）。送れなかったら3回までやり直す
@@ -567,7 +614,8 @@ export default function BattlePage() {
   const openBoard = (threadId?: string) => {
     saveForReturn();
     // from=timeline … 掲示板の上に「← タイムラインに戻る」を出す。t … 最初に開くスレッド
-    router.push(`/thread?from=timeline${threadId ? `&t=${encodeURIComponent(threadId)}` : ""}`);
+    // browse … 見るだけモードから来た印。掲示板でも、会場でレスバが始まったら結果画面へ戻す（components/RoomStartWatcher.tsx）
+    router.push(`/thread?from=timeline${browse ? "&browse=1" : ""}${threadId ? `&t=${encodeURIComponent(threadId)}` : ""}`);
   };
 
   /** 「結果を見る」「投票する」ボタン。投票中ならスレッドの投票の欄へ、そうでなければ勝敗画面へ */
@@ -958,7 +1006,21 @@ export default function BattlePage() {
     homeTab === "recommend" ? (
       <>
         {/* 最初のつぶやき：打つ前は入力欄、打った後は自分の投稿（バトルが届いたら、下の「レス」に変わる） */}
-        {!opening && isWatcher ? null : !opening ? (
+        {browse ? (
+          // 見るだけモード：ポストする欄の代わりに、案内を出す
+          <div className="flex items-center gap-3 border-b border-[#2f3336] px-4 py-3">
+            <span className="text-2xl">👀</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-bold text-[#e7e9ea]">見るだけモード</p>
+              <p className="text-[13px] leading-snug text-[#71767b]">みんなの今までのレスバが流れています。ポストはできません。</p>
+            </div>
+            {canGoBack && (
+              <button onClick={() => router.back()} className="shrink-0 rounded-full border border-[#536471] px-4 py-1.5 text-[14px] font-bold text-[#e7e9ea] active:opacity-70">
+                ← もどる
+              </button>
+            )}
+          </div>
+        ) : !opening && isWatcher ? null : !opening ? (
           // スマホ（PC のレスバを見ている側）は打たない（PC が打ったつぶやきが届くのを待つ）
           <OpeningComposer
             name={avatars[0].name}
@@ -991,12 +1053,14 @@ export default function BattlePage() {
             </button>
           </div>
         )}
+        {/* 見るだけモードでは、いちばん上に今までのレスバを1つ出す（開いてすぐ、レスバが目に入るように） */}
+        {browse && pastBattlePost(0)}
         {fillerPost(0)}
         {turns.length === 0 && typing}
         {hackzPost(0)}
         {adPost(0)}
         {last >= 0 && judgePost(last)}
-        {pastBattlePost(0)}
+        {!browse && pastBattlePost(0)}
         {matomePost(0)}
         {fillerPost(1)}
         {hackzPost(1)}
@@ -1028,6 +1092,8 @@ export default function BattlePage() {
         {fillerPost(12)}
         {fillerPost(13)}
         {pastBattlePost(9)}
+        {/* 見るだけモードでは多めにもらっているので、残りもここに並べる（ふだんは10個までしか無いので、何も出ない） */}
+        {pastBattles.slice(10).map((_, k) => pastBattlePost(k + 10))}
         {adPost(5)}
         {fillerPost(14)}
         {fillerPost(15)}
@@ -1249,15 +1315,20 @@ export default function BattlePage() {
         icon: a.name.slice(0, 1),
         color: PLAYER_BG[colorOf(target)],
         banner: PLAYER_BANNER[colorOf(target)],
-        bio: (target === 0 ? myBio : null) ?? `${a.type}のAI分身。${a.tone}`,
+        // 見るだけモードのゲスト（診断していない人）には、分身の情報が無いので出さない
+        bio: (target === 0 ? myBio : null) ?? (isGuest ? "見るだけのゲストです。" : `${a.type}のAI分身。${a.tone}`),
         isMe: target === 0,
-        tags: [`${a.profile.type}（${a.profile.archetype}）`, `攻撃性：${a.profile.aggression}`, `メンタル：${a.profile.resilience}`, ...a.profile.fightingStyle, ...a.profile.weaknesses.map((w) => `弱点：${w}`)],
-        stats: [
-          { label: "論理力", value: a.stats.logic },
-          { label: "煽り力", value: a.stats.provoke },
-          { label: "メンタル", value: a.stats.mental },
-          { label: "ユーモア", value: a.stats.humor },
-        ],
+        tags: isGuest
+          ? []
+          : [`${a.profile.type}（${a.profile.archetype}）`, `攻撃性：${a.profile.aggression}`, `メンタル：${a.profile.resilience}`, ...a.profile.fightingStyle, ...a.profile.weaknesses.map((w) => `弱点：${w}`)],
+        stats: isGuest
+          ? []
+          : [
+              { label: "論理力", value: a.stats.logic },
+              { label: "煽り力", value: a.stats.provoke },
+              { label: "メンタル", value: a.stats.mental },
+              { label: "ユーモア", value: a.stats.humor },
+            ],
         following: 120 + target * 37,
         // フォロワーは、自分の発言のいいねが増えるほど増える
         followers: 1200 + target * 345 + turns.reduce((sum, t, i) => sum + (t.speaker === target ? likesOf(i) : 0), 0),
@@ -1402,6 +1473,8 @@ export default function BattlePage() {
       {/* スマホ：真ん中の列だけ（下にナビゲーション）。パソコン（md 以上）：左にナビ、真ん中にタイムライン、右（lg 以上）にトレンド */}
       <div className="theme-auto min-h-dvh bg-black text-[#e7e9ea] md:flex md:justify-center" data-theme={settings.theme} style={{ fontFamily: SNS_FONT }}>
         <ThemeStyle />
+        {/* 見るだけモードで待っているスマホは、会場でレスバが始まったら結果画面へ戻す（画面には何も出さない） */}
+        {browse && <RoomStartWatcher />}
         <LeftSidebar
           className="hidden md:flex"
           items={NAV.map((n) => ({
@@ -1417,6 +1490,7 @@ export default function BattlePage() {
           finished={!!liveBattle && finished}
           onResult={showResult}
           resultLabel={votingOpen ? "投票へ" : "結果を見る"}
+          canPost={!browse}
         />
         <Screen bare className="md:mx-0 md:max-w-[600px] md:border-x md:border-[#2f3336]">
           <div {...pullToRefresh.handlers}>
@@ -1547,7 +1621,7 @@ export default function BattlePage() {
               >
                 {tl(lang, votingOpen ? "投票する" : "結果を見る")}
               </button>
-            ) : (
+            ) : browse ? null : ( // 見るだけモードでは、ポストの「+」を出さない
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#1d9bf0] text-3xl font-light text-white shadow-lg shadow-black/50">
                 +
               </span>
