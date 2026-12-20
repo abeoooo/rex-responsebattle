@@ -39,6 +39,7 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type React
 import { useRouter } from "next/navigation";
 import { useGame } from "@/context/GameContext";
 import Screen from "@/components/Screen";
+import RoomStartWatcher from "@/components/RoomStartWatcher";
 import ThreadPost from "@/components/ThreadPost";
 import { AdCard, LinkAdCard } from "@/components/LinkAd";
 import { VideoAdBanner, VideoAdCard } from "@/components/VideoAd";
@@ -286,6 +287,8 @@ export default function ThreadPage() {
     // 昔ながらの文字だけの掲示板のように、薄いグレーの背景に黒い文字で出す
     // （下に固定した広告があるあいだは、最後の行が広告に隠れないよう、下にすき間を空ける）
     <div className={`min-h-dvh bg-[#efefef] text-black ${bannerClosed ? "" : "pb-28"}`}>
+      {/* Disstter の「見るだけモード」から来て待っているスマホは、会場でレスバが始まったら結果画面へ戻す（画面には何も出さない） */}
+      <RoomStartWatcher />
       {/* レスバ画面（タイムライン）へ戻れるときだけ、いちばん上に戻るための帯を出す（スクロールしても上に残る） */}
       {canGoTimeline && (
         <button onClick={backToTimeline} className="sticky top-0 z-30 block w-full bg-black text-white active:bg-zinc-800">

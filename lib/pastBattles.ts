@@ -17,6 +17,12 @@ export type PastTurn = { speaker: PlayerIndex; target: PlayerIndex; text: string
 /** 保存しておく「今までのレスバ」1つ分 */
 export type PastBattle = { id: string; createdAt: number; opening: string; players: PastPlayer[]; turns: PastTurn[] };
 
+/** タイムラインに流すレスバの数。ふだん（自分のレスバの合間に流す）は少なめ、見るだけモード（lib/browseMode.ts）は多め */
+export const TIMELINE_LIMIT = 10;
+export const BROWSE_LIMIT = 50;
+/** /api/battles が一度に返すレスバの数。URL に ?all=1 が付いていたら（見るだけモード）、多めに返す */
+export const pastBattleLimit = (params: URLSearchParams) => (params.get("all") === "1" ? BROWSE_LIMIT : TIMELINE_LIMIT);
+
 const MAX_NAME = 20;
 const MAX_OPENING = 60;
 const MAX_TEXT = 300;

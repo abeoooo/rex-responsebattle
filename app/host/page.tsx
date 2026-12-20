@@ -8,6 +8,7 @@
 // 3. 「前に診断した人を呼ぶ」で、前に診断した人の結果を、空いている席に入れられる（その場に人が足りないとき用）
 // 4. 開始ボタンを押すと、バトル画面（/battle）へ進む
 // 5. 「掲示板を見る」で、AIの掲示板（/thread）を別のタブで開く（待機画面はそのまま残る。タブを閉じれば戻れる）
+//    「Disstter を見る」で、今までのレスバが流れる画面（/battle の見るだけモード。lib/browseMode.ts）を、同じく別のタブで開く
 // 6. 参加用の QR の下に、小さく「見るだけの人」用の QR も出す（/watch。診断はせずに見て、終わったあとの投票に参加できる）。
 //    入口を分けておくと、見るだけの人が間違えて診断に進み、席を取ってしまうことがない
 // スマホで開いたときは、待機画面（部屋も作らない）の代わりに「PC で開くと診断できる」という案内と、
@@ -37,6 +38,7 @@ import HostPhoneNotice from "@/components/HostPhoneNotice";
 import { useGame } from "@/context/GameContext";
 import { callPastPerson, createRoom, fetchPastPeople, fetchRoom, removePastPerson, setBattleRoomCode, startRoom } from "@/lib/roomClient";
 import { characterOf } from "@/data/characters";
+import { BROWSE_URL } from "@/lib/browseMode";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, type AxisKey } from "@/lib/diagnosis";
 import {
   MIN_PLAYERS_TO_START,
@@ -339,6 +341,16 @@ function HostScreen() {
               className="rounded-full border-2 border-zinc-400 bg-white px-6 py-3 text-base font-bold text-zinc-900"
             >
               掲示板を見る
+            </a>
+            {/* Disstter（今までのレスバが流れる画面）の見るだけモード。これも別のタブで開く。
+                rel="noopener" … 新しいタブに、この待機画面の部屋の情報を引き継がせない（見るだけなので、部屋とは関係なく開く） */}
+            <a
+              href={BROWSE_URL}
+              target="_blank"
+              rel="noopener"
+              className="rounded-full border-2 border-zinc-400 bg-white px-6 py-3 text-base font-bold text-zinc-900"
+            >
+              Disstter を見る
             </a>
           </div>
           <div className="flex items-center gap-5">
