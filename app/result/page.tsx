@@ -6,6 +6,9 @@
 //   なので、この画面は「ただの MBTI 風の性格診断の結果」に見せる。
 //   レスバ用の情報（戦い方・弱点・攻撃性・打たれ強さ）は、ここでは表示しない。
 //   データ（myAvatar.profile）には入っているので、会場の画面ではそのまま使える。
+//   ただし「Disstter を見る」のボタンだけは置く（待っている間に、今までのレスバを見られるようにする。ユーザーが決めた。
+//   docs/decisions.md）。押すと、レスバ画面の見るだけモード（lib/browseMode.ts）を開く。
+//   見ている間に会場でレスバが始まったら、自動でこの画面に戻ってきて、下の処理でレスバ画面へ移る。
 // 診断はやり直さない前提なので、「もう一度診断する」ボタンは置かない。
 //
 // Discord でログインしている人は、名前の横に Discord のアイコンを出す。
@@ -25,6 +28,7 @@ import { useGame } from "@/context/GameContext";
 import { GROUP_COLORS, characterOf } from "@/data/characters";
 import { fetchMe } from "@/lib/authClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, strengthOf, type AxisKey } from "@/lib/diagnosis";
+import { BROWSE_URL } from "@/lib/browseMode";
 import { fetchRoomProgress, getJoinedRoomCode, setWatchRoomCode, submitAvatarToRoom } from "@/lib/roomClient";
 import type { Avatar } from "@/types";
 
@@ -160,6 +164,21 @@ export default function ResultPage() {
             </div>
           </div>
         )}
+        {/* 待っている間に、今までのレスバを見られる入口（見るだけモード）。会場で始まったら、自動でこの画面に戻ってくる */}
+        <button
+          onClick={() => router.push(BROWSE_URL)}
+          className="w-full rounded-2xl border border-zinc-200 bg-white p-4 text-left active:bg-zinc-100 dark:border-zinc-800 dark:bg-black dark:active:bg-zinc-900"
+        >
+          <span className="flex items-center justify-between gap-3">
+            <span>
+              <span className="block font-bold">Disstter を見る</span>
+              <span className="block text-sm text-zinc-500">
+                {sendStatus === "sent" ? "待っているあいだ、のぞいてみよう。始まったら自動で戻ります。" : "みんなの投稿を、のぞいてみよう。"}
+              </span>
+            </span>
+            <span className="text-xl text-zinc-400">→</span>
+          </span>
+        </button>
         {/* mt-auto：注意書きを画面のいちばん下に寄せる */}
         <p className="mt-auto text-center text-xs leading-relaxed text-zinc-400 dark:text-zinc-600">
           ※この診断は MBTI をもとにした遊び用の簡易版です。正式な MBTI ではありません。
