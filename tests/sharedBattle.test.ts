@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TURN_INTERVAL_MS, estimateServerOffset, parseSharedBattle, parseThreadAt, turnDueAt } from "../lib/sharedBattle.ts";
+import { TURN_INTERVAL_MS, estimateServerOffset, parsePendingBattle, parseSharedBattle, parseThreadAt, turnDueAt } from "../lib/sharedBattle.ts";
 import type { Battle } from "../types/index.ts";
 import { makeAvatar, makeTurn } from "./helpers.ts";
 
@@ -91,4 +91,27 @@ test("スレッドを開いた時刻：前後1分を超える・数でない値�
   assert.equal(parseThreadAt(now + 59_000, now), now + 59_000);
   assert.equal(parseThreadAt(now - 61_000, now), now);
   for (const bad of [undefined, null, "123", Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(parseThreadAt(bad, now), now);
+});
+
+test("レスバができる前に送るもの：出る人と最初のつぶやき（まだなら null）を通し、人物メモは外す", () => {
+  const avatars = [
+    { ...makeAvatar(), name: "プレイヤー1", persona: "ひみつのメモ" },
+    { ...makeAvatar(), name: "プレイヤー2" },
+  ];
+  const before = parsePendingBattle({ avatars, opening: null });
+  assert.equal(before?.opening, null);
+  assert.equal(before?.avatars.length, 2);
+  assert.equal("persona" in (before?.avatars[0] ?? {}), false, "人物メモはスマホに送らない");
+  assert.equal(parsePendingBattle({ avatars })?.opening, null, "opening が無いときも、まだ打っていないとみなす");
+  assert.equal(parsePendingBattle({ avatars, opening: "  きのこ派おる？ " })?.opening, "きのこ派おる？");
+});
+
+test("レスバができる前に送るもの：人数・つぶやきがおかしければ通さない", () => {
+  const one = [{ ...makeAvatar(), name: "ひとり" }];
+  assert.equal(parsePendingBattle({ avatars: one, opening: null }), null, "1人では始まらない");
+  const two = [makeAvatar(), makeAvatar()];
+  assert.equal(parsePendingBattle({ avatars: two, opening: "   " }), null);
+  assert.equal(parsePendingBattle({ avatars: two, opening: "あ".repeat(201) }), null);
+  assert.equal(parsePendingBattle({ avatars: two, opening: 3 }), null);
+  assert.equal(parsePendingBattle(null), null);
 });

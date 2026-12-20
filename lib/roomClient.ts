@@ -17,7 +17,7 @@
 
 import type { Avatar } from "@/types";
 import type { PastPerson, Room } from "@/lib/roomRules";
-import { estimateServerOffset, type SharedBattle } from "@/lib/sharedBattle";
+import { estimateServerOffset, type PendingBattle, type SharedBattle } from "@/lib/sharedBattle";
 
 const ROOM_CODE_KEY = "rex-room-code"; // スマホが参加しようとしている部屋のコード
 const PARTICIPANT_ID_KEY = "rex-participant-id"; // 参加したあとにもらう、自分の番号
@@ -78,6 +78,14 @@ export async function shareBattleToRoom(code: string, shared: SharedBattle): Pro
   });
   return estimateServerOffset(sentAt, Date.now(), serverNow);
 }
+
+/** レスバができる前に、出る人と最初のつぶやき（まだなら null）を部屋に送る。スマホは、これで PC と同じ画面に移る */
+export const sharePendingToRoom = (code: string, pending: PendingBattle) =>
+  callApi<{ ok: true }>(`/api/rooms/${encodeURIComponent(code)}/battle`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pending }),
+  });
 
 /** PC がスレッドを開いた時刻（サーバーの時計）を部屋に送る。スマホはこの時刻を基準に発言を出す */
 export const sendThreadOpenedAt = (code: string, threadAt: number) =>
@@ -146,18 +154,27 @@ export function getWatchRoomCode(): string | null {
 /** 部屋から取ったレスバ。threadAt は PC がスレッドを開いた時刻を「この端末の時計」に直したもの（まだなら null） */
 export type WatchedBattle = { shared: SharedBattle; threadAt: number | null };
 
-/** PC が作ったレスバを取る。まだできていなければ null */
-export async function fetchRoomBattle(code: string): Promise<WatchedBattle | null> {
+/**
+ * 部屋の進み具合を取る。
+ *   watched … PC が作ったレスバ（まだできていなければ null）
+ *   pending … レスバができる前の、出る人と最初のつぶやき（PC がまだバトル画面を開いていなければ null）
+ */
+export async function fetchRoomProgress(code: string): Promise<{ watched: WatchedBattle | null; pending: PendingBattle | null }> {
   const sentAt = Date.now();
-  const data = await callApi<({ ready: true; threadAt: number | null; serverNow: number } & SharedBattle) | { ready: false }>(
-    `/api/rooms/${encodeURIComponent(code)}/battle`,
-  );
-  if (!data.ready) return null;
+  const data = await callApi<
+    ({ ready: true; threadAt: number | null; serverNow: number } & SharedBattle) | { ready: false; pending?: PendingBattle | null }
+  >(`/api/rooms/${encodeURIComponent(code)}/battle`);
+  if (!data.ready) return { watched: null, pending: data.pending ?? null };
   const offset = estimateServerOffset(sentAt, Date.now(), data.serverNow);
   return {
-    shared: { opening: data.opening, battle: data.battle },
-    threadAt: data.threadAt === null ? null : data.threadAt - offset,
+    watched: { shared: { opening: data.opening, battle: data.battle }, threadAt: data.threadAt === null ? null : data.threadAt - offset },
+    pending: null,
   };
+}
+
+/** PC が作ったレスバを取る。まだできていなければ null */
+export async function fetchRoomBattle(code: string): Promise<WatchedBattle | null> {
+  return (await fetchRoomProgress(code)).watched;
 }
 
 /** 自分の分身を部屋に送る（= 部屋に参加する）。PC の待機画面に分身が出る */
