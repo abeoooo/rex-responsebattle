@@ -5,6 +5,10 @@
 // 話し方のルール（STYLE_RULES）は、実際の X のレスバを調べてまとめた docs/resuba-style.md をもとにしている。
 // 思想の強さ：分身ごとに、診断の結果から「信念」（何を大事にしている人か）と「折れ方」（突っ込まれたときの粘り方）を作って渡す（beliefOf / stanceOf）。
 //   どの返しも信念から言わせ、主張は最後まで曲げさせない（CONVICTION_RULES）。
+// 機微：同じタイプでも別人に聞こえるように、4つの軸の「強さ」（極端〜わずか）と、煽り方・打たれ方の細かい度合いも渡す（temperamentOf / provokeStyleOf / mentalStyleOf）。
+//   強さのとおりに出させるルールは NUANCE_RULES。
+// キャラ：16タイプそれぞれの「話し方のくせ」と「口ぐせ」も渡す（data/characters.ts の battle と catchphrase。CHARACTER_RULES）。
+//   キャラの型（理屈屋など）は4種類しかないので、同じ型の4人（例：ENTJ・ENTP・INTJ・INTP）を別人にするためのもの。
 // 空気：論戦やディベートではなく、子どものケンカのような「どうしても譲れない気持ち」のぶつかり合いにする（CHILDISH_RULES）。
 //   主眼は「論」ではなく「人」。「勝ったほうが正しい」という幼稚な原理で、詭弁や揚げ足取りを使い、周りに優勢をアピールする（docs/resuba-style.md の 9.）。
 // 目的：全員が「相手を論破したい」と思って言い合う。どの返しも、相手を言い負かすために言わせる（RONPA_RULES）。
@@ -12,8 +16,10 @@
 //   ただし、差別・容姿や生まれへの悪口・下品な言葉・脅し・実在の人物への攻撃は、変わらず禁止。
 // 話がずれないように：台詞を書く前に、各自の主張を1文ずつ書かせ（出力の stances）、それに沿って言い合わせる（COHERENCE_RULES）。
 
-import type { AxisScores, Avatar, Profile, Resilience } from "@/types";
+import type { Aggression, Avatar, Profile, Resilience } from "@/types";
+import { AXIS_RULES, archetypeOf, axisDetails, profileToTone } from "./diagnosis.ts";
 import { personaForBattle } from "./persona.ts";
+import { characterOf } from "../data/characters.ts";
 
 /** 何往復するか（1往復 = 2人が1回ずつ発言）。発言の数は、人数にかかわらず ROUNDS × 2 */
 export const ROUNDS = 10;
@@ -160,7 +166,9 @@ const COHERENCE_RULES = `- 台詞を書く前に、stances に各 speaker の主
 - turns の発言は、すべて自分の stances に沿わせる。相手側の主張を、自分の主張のように言わない。
 - 最初のつぶやきの「俺」「私」「うち」などは、speaker 0 本人のこと。話題の持ち主（だれの顔・だれの家族・だれのペットか）を最後まで入れ替えない。ほかの分身は「お前の〜」「そっちの〜」として話す。
 - 返す前に、相手の直前の発言を読み直す。相手が言っていないこと（出していない話題・使っていない言葉）を、言ったことにして返さない。前の発言を持ち出すときも、実際の発言から引く。
-- 台本の設定の言葉（信念・折れ方・ステータス・タイプ名・「鉄メンタル」「煽り力」など）は、台詞に出さない。「信念」「折れ方」に書かれた言い回しも、台詞にそのまま使わない（中身を、お題に合わせた自分の言葉で言う）。`;
+- 台本の設定の言葉（信念・折れ方・気質・煽り方・打たれ方・ステータス・タイプ名・キャラの名前・「鉄メンタル」「煽り力」「極端」など）は、台詞に出さない。「信念」「折れ方」に書かれた言い回しも、台詞にそのまま使わない（中身を、お題に合わせた自分の言葉で言う）。
+- 各分身の設定（口調・キャラ・口ぐせ・信念・折れ方・気質など）を知っているのは、台本を書くあなただけ。分身どうしは、相手の設定を知らない。
+  相手について言えるのは、相手が台詞で実際に言ったことだけ。設定に書いてあること（相手の信念や性格、キャラの名前）を「〜って言ってたよね」「〜な人だよね」と持ち出さない。`;
 
 /** 軸の文字ごとの信念（何を大事にしている人か） */
 const BELIEFS: Record<string, string> = {
@@ -174,18 +182,87 @@ const BELIEFS: Record<string, string> = {
   P: "決めつけは嫌い。正解は一つじゃない",
 };
 
-/** 軸ごとの、プラスのときの文字とマイナスのときの文字 */
-const AXIS_LETTERS: Record<keyof AxisScores, [string, string]> = { EI: ["E", "I"], SN: ["S", "N"], TF: ["T", "F"], JP: ["J", "P"] };
-
 /** 信念：診断のスコアがいちばん強い2つの軸から作る（どちらも強いほど、その人らしい） */
 export function beliefOf(profile: Profile): string {
-  return (Object.keys(AXIS_LETTERS) as (keyof AxisScores)[])
-    .map((axis) => ({ axis, score: profile.scores[axis] }))
-    .sort((a, b) => Math.abs(b.score) - Math.abs(a.score))
+  return axisDetails(profile.scores)
     .slice(0, 2)
-    .map(({ axis, score }) => BELIEFS[AXIS_LETTERS[axis][score > 0 ? 0 : 1]])
+    .map(({ letter, score }, i) => {
+      // 2つ目の軸が弱い（やや・わずか）ときは、1つ目と同じ強さで言い張らせない
+      const weak = i === 1 && Math.abs(score) <= 3;
+      return `${weak ? "（こちらは、そこまで強くない）" : ""}${BELIEFS[letter]}`;
+    })
     .join("。");
 }
+
+// ===== 機微（同じタイプでも、度合いで別人にする） =====
+
+/** 軸の文字の呼び名 */
+const LETTER_NAMES: Record<string, string> = { E: "外向", I: "内向", S: "現実", N: "直感", T: "論理", F: "感情", J: "計画", P: "臨機応変" };
+
+/** 軸の強さ（5段階）。スコアは -9〜+9 の奇数なので、|スコア| は 1・3・5・7・9 のどれか */
+export type Degree = "極端" | "とても強い" | "はっきり" | "やや" | "わずか";
+export function degreeOf(score: number): Degree {
+  const n = Math.abs(score);
+  if (n >= 9) return "極端";
+  if (n >= 7) return "とても強い";
+  if (n >= 5) return "はっきり";
+  if (n >= 3) return "やや";
+  return "わずか";
+}
+
+/**
+ * 気質：4つの軸それぞれの「戦い方」と「強さ」を、強い順に並べたもの（1つの軸が1行）。
+ * 「わずか」の軸は、ほぼ真ん中の人なので、反対側の戦い方も書く（どっちつかずの人として書かせる）
+ */
+export function temperamentOf(profile: Profile): string[] {
+  return axisDetails(profile.scores).map(({ axis, score, letter, style }) => {
+    const degree = degreeOf(score);
+    const opposite = AXIS_RULES[axis][score > 0 ? "minus" : "plus"].style.split("。")[0];
+    return `${LETTER_NAMES[letter]}（${letter}）・${degree}: ${style}${degree === "わずか" ? `。ただし、反対の「${opposite}」面も同じくらい出る` : ""}`;
+  });
+}
+
+/** 煽り力（1〜10）が、攻撃性の3段階のどれに当たるか（lib/diagnosis.ts の profileToStats と同じ区切り） */
+const aggressionBand = (provoke: number): Aggression => (provoke >= 7 ? "挑発的" : provoke <= 3 ? "穏やか" : "普通");
+/** メンタル（1〜10）が、打たれ強さの3段階のどれに当たるか */
+const resilienceBand = (mental: number): Resilience => (mental >= 7 ? "鉄メンタル" : mental <= 3 ? "繊細" : "普通");
+
+/**
+ * 煽り方：攻撃性を7段階で書いたもの。診断では4問聞いているので、3段階（挑発的／普通／穏やか）より細かく出す。
+ * 細かい度合いは、ステータスの煽り力（1〜9）に残っているので、そこから作る
+ */
+export function provokeStyleOf(provoke: number): string {
+  if (provoke >= 8) return "とても強い。ほぼ毎回、強い言葉で煽る。鼻で笑い、相手の言葉をばかにして返す";
+  if (provoke >= 7) return "強め。よく煽る。言い方がきつく、ひとこと余計に刺す";
+  if (provoke >= 6) return "ふつうより少し強め。ふだんは普通の言い方だが、カチンとくるとすぐ強い言葉が出る";
+  if (provoke >= 5) return "ふつう。必要なときだけ強く出る";
+  if (provoke >= 4) return "ふつうより少し控えめ。めったに煽らないが、しつこくされると一度だけ強く言う";
+  if (provoke >= 3) return "穏やか。相手を立てながら反論し、丁寧な言い方のままの嫌味で刺す";
+  return "とても穏やか。最後まで言葉は丁寧なまま。煽らず、やんわりした皮肉で刺す";
+}
+
+/** 打たれ方：打たれ強さを7段階で書いたもの。ステータスのメンタル（1〜9）から作る */
+export function mentalStyleOf(mental: number): string {
+  if (mental >= 8) return "まったく動じない。痛いところを突かれても、涼しい顔ですぐ言い返す";
+  if (mental >= 7) return "かなり打たれ強い。少しムッとするが、すぐ強く言い返す";
+  if (mental >= 6) return "わりと打たれ強い。痛いところを突かれても、短く受けてすぐ言い返す";
+  if (mental >= 5) return "ふつう。痛いところを突かれたら、一度は受け止めてから言い返す";
+  if (mental >= 4) return "少し打たれ弱い。痛いところを突かれると一瞬言葉に詰まるが、立て直して言い返す";
+  if (mental >= 3) return "打たれ弱い。痛いところを突かれると語気が乱れ、話をずらしがち。それでも言い返すのはやめない";
+  return "とても打たれ弱い。すぐ動揺して、むきになったり早口になったりする。それでも主張は捨てず、別の角度から言い返す";
+}
+
+/**
+ * 機微を出すためのルール（1対1・乱戦で共通）。
+ * 各分身に渡す「気質」の強さと、「煽り方」「打たれ方」の度合いを、そのとおりに出させる
+ */
+const NUANCE_RULES = `- 各分身の「気質」には、4つの面それぞれの強さ（極端／とても強い／はっきり／やや／わずか）が書いてある。強さのとおりに出し、同じタイプでも強さが違えば別人に聞こえるようにする。
+  - 極端：ほぼ全部の発言に出る。やりすぎなくらいで、その人の看板になる。
+  - とても強い：ほとんどの発言に出る。
+  - はっきり：半分くらいの発言に出る。
+  - やや：ときどき顔を出すくらい。
+  - わずか：ほとんど目立たない。反対側の面も同じくらい出る、どっちつかずの人として書く。
+  - 「煽り方」「打たれ方」も、書かれた度合いのとおりにする。全員を同じ強さで煽らせない。全員を同じように粘らせない。`;
 
 /** 折れ方：打たれ強さで決める */
 const STANCES: Record<Resilience, string> = {
@@ -194,6 +271,17 @@ const STANCES: Record<Resilience, string> = {
   繊細: "痛いところを突かれると話をずらすことがある。ただし主張そのものは捨てない",
 };
 export const stanceOf = (resilience: Resilience) => STANCES[resilience];
+
+/**
+ * 16タイプのキャラを出すためのルール（1対1・乱戦で共通）。
+ * 各分身に渡す「キャラ」（そのタイプの話し方のくせ）と「口ぐせ」の使い方
+ */
+const CHARACTER_RULES = `- 「キャラ」が書かれている分身は、それがそのタイプならではの話し方のくせ。どの発言にもにじませ、同じ型（理屈屋など）どうしでも別人に聞こえるようにする。
+  - キャラの説明に出てくる言い回しは見本。同じ言葉を何度も使わず、お題と流れに合わせて言い方を変える。
+  - くせは「返し方の形」であって、決まり文句ではない。同じ人が、同じ言い出し・同じ形の返しを2回続けない（例：毎回「わたしは○○が好きだから」で返さない）。
+    毎回、相手の直前の発言からちがう一点を拾い、そこに自分のくせで返す。
+  - 「口ぐせ」は、レスバ全体で多くて1回。場面に合うときだけ、そのままか、少し言い換えて使う。合わなければ使わない。口ぐせと同じ形の言い回しを、ほかの発言でくり返さない。
+  - 言い方の強さは「煽り方」、粘り方は「打たれ方」、各面をどのくらい出すかは「気質」に従う。キャラの説明と食い違うときは、そちらに合わせる。`;
 
 /** 「本人らしさ」（人物メモ）の扱い。others は「相手」（1対1）か「ほかの分身」（乱戦） */
 const personaRules = (others: string) => `- 「本人らしさ」が書かれている分身だけ、その人が言いそうな話題や言い回しを、レスバ全体で1〜2回だけ、さりげなく混ぜる（毎回は使わない）。
@@ -208,6 +296,8 @@ export const SYSTEM_PROMPT = `あなたは「AI分身レスバ」の脚本家 �
 
 ルール:
 - 各分身は、与えられた「口調」と「ステータス」の個性を強く出して話す。
+${NUANCE_RULES}
+${CHARACTER_RULES}
 ${CHILDISH_RULES}
 ${RONPA_RULES}
 ${STRONG_WORDS_RULES}
@@ -231,6 +321,8 @@ export const MELEE_SYSTEM_PROMPT = `あなたは「AI分身レスバ」の脚本
 
 ルール:
 - 各分身は、与えられた「口調」と「ステータス」の個性を強く出して話す。
+${NUANCE_RULES}
+${CHARACTER_RULES}
 ${CHILDISH_RULES}
 ${RONPA_RULES}
 ${STRONG_WORDS_RULES}
@@ -255,6 +347,12 @@ ${COHERENCE_RULES}
 /** 人数に合ったシステムプロンプト */
 export const systemPromptFor = (count: number) => (count <= 2 ? SYSTEM_PROMPT : MELEE_SYSTEM_PROMPT);
 
+/** 診断で作った分身か（口調が、診断結果から作った文のままか）。見本の分身など、手で書いた口調なら false */
+function isDiagnosed(avatar: Avatar): boolean {
+  const p = avatar.profile;
+  return Boolean(p?.scores && Array.isArray(p.fightingStyle) && Array.isArray(p.weaknesses) && avatar.tone === profileToTone(p));
+}
+
 function describe(avatar: Avatar, label: string) {
   const s = avatar.stats;
   // 人物メモ（lib/persona.ts）。ログインした人で、メモがあるときだけ付いている
@@ -262,8 +360,21 @@ function describe(avatar: Avatar, label: string) {
   // 信念と折れ方は、診断の結果（profile）から作る。昔のデータなどで profile が無いときは付けない
   const p = avatar.profile;
   const conviction = p?.scores && p.resilience ? `\n  信念: ${beliefOf(p)}\n  折れ方: ${stanceOf(p.resilience)}` : "";
+  // 機微：4つの軸の強さと、煽り方・打たれ方の細かい度合い。
+  // 煽り方・打たれ方は、ステータスが診断結果と合っているときだけ付ける（手で作った分身などで食い違うときは付けない）
+  const temperament = p?.scores ? `\n  気質（強い順）:\n${temperamentOf(p).map((line) => `    - ${line}`).join("\n")}` : "";
+  const provoke = p?.aggression && aggressionBand(s.provoke) === p.aggression ? `\n  煽り方: ${provokeStyleOf(s.provoke)}` : "";
+  const mental = p?.resilience && resilienceBand(s.mental) === p.resilience ? `\n  打たれ方: ${mentalStyleOf(s.mental)}` : "";
+  // 口調：診断から作った口調には、3段階の攻撃性・打たれ強さと「得意な戦い方」が度合い抜きで書いてあり、上の機微と食い違う。
+  // 機微を全部付けられたときは、重なる部分を外して「型の言い合い方」と「弱点」だけにする（手で書いた口調は、そのまま使う）
+  const diagnosed = isDiagnosed(avatar);
+  const archetype = diagnosed && temperament && provoke && mental ? archetypeOf(p.scores) : null;
+  const tone = archetype ? `${archetype.name}：${archetype.battle ?? archetype.description}。弱点：${p.weaknesses[0]}` : avatar.tone;
+  // キャラ：16タイプそれぞれの話し方のくせと口ぐせ。手で書いた口調の分身には付けない（その口調と食い違うため）
+  const c = diagnosed ? characterOf(p.type ?? "") : undefined;
+  const character = c ? `\n  キャラ: ${c.name}。${c.battle}\n  口ぐせ: 「${c.catchphrase}」` : "";
   return `${label}: ${avatar.name}（${avatar.type}）
-  口調: ${avatar.tone}${conviction}
+  口調: ${tone}${character}${conviction}${temperament}${provoke}${mental}
   ステータス: 論理力${s.logic} / 煽り力${s.provoke} / メンタル${s.mental} / ユーモア${s.humor}（各10点満点）${persona ? `\n  本人らしさ: ${persona}` : ""}`;
 }
 

@@ -251,3 +251,8 @@ test("さがす：タイプやキャラの型でも見つかる。2つ以上の�
   assert.deepEqual(namesOf(searchPastPeople(searchPeople, "人情")), ["ケトロン"]);
   assert.deepEqual(namesOf(searchPastPeople(searchPeople, "entp　taro")), ["Taro＠A班"]); // 全角の空白でも区切れる
 });
+
+test("さがす：キャラの名前（待機画面に出ている名前）でも見つかる", () => {
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "屁理屈")), ["しおみず", "Taro＠A班"]); // ENTP = 屁理屈ジャグラー
+  assert.deepEqual(namesOf(searchPastPeople(searchPeople, "気配り")), ["ケトロン"]); // ISFJ = こっそり気配り番
+});

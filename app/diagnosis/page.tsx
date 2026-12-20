@@ -7,8 +7,10 @@
 //   画面に出す文言に「分身」「バトル」「戦い方」などを入れないこと。
 // 質問は「とてもそう思う〜全然思わない」の4択。質問は data/questions.ts、採点は lib/diagnosis.ts にある。
 // 答え終わったら自分の分身（myAvatar）を作って保存し、結果画面（/result）へ進む。
+// 全部の質問に同じ答えを選んだとき（同じボタンを押し続けたとき）は、必ず同じタイプになってしまうので、
+// 「もう一度答える？」と聞く（そのまま結果を見ることもできる）。
 //
-// 流れ: [質問] → [完了] → /result
+// 流れ: [質問] →（全部同じ答えなら [確認]）→ [完了] → /result
 
 "use client";
 
@@ -19,9 +21,9 @@ import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import { ANSWER_CHOICES, questions } from "@/data/questions";
 import { fetchMe } from "@/lib/authClient";
-import { answersToAvatar } from "@/lib/diagnosis";
+import { answersToAvatar, isAllSameAnswer } from "@/lib/diagnosis";
 
-type Step = "question" | "complete";
+type Step = "question" | "same" | "complete";
 
 const CHOICE_MARKS = ["A", "B", "C", "D"];
 
@@ -69,7 +71,14 @@ export default function DiagnosisPage() {
     }
     // 全部答え終わった → 分身を作って保存し、完了画面へ
     setMyAvatar(answersToAvatar(name || GUEST_NAME, next, questions));
-    setStep("complete");
+    // 全部同じ答えだったら、先に「もう一度答える？」と聞く
+    setStep(isAllSameAnswer(next) ? "same" : "complete");
+  };
+
+  // 最初の質問からやり直す
+  const restart = () => {
+    setAnswers([]);
+    setStep("question");
   };
 
   // 左上の「←」：1つ前に戻る
@@ -77,6 +86,31 @@ export default function DiagnosisPage() {
     if (step === "question" && answers.length > 0) setAnswers(answers.slice(0, -1)); // 前の質問へ
     else router.push("/"); // トップへ
   };
+
+  // ===== 確認：全部同じ答えだったとき =====
+  if (step === "same") {
+    return (
+      <Layout>
+        <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
+          <p className="text-sm font-bold tracking-widest text-zinc-500 dark:text-zinc-400">ちょっと待って</p>
+          <h1 className="text-3xl leading-tight font-black">
+            全部、同じ答えに
+            <br />
+            なっています
+          </h1>
+          <p className="leading-relaxed text-zinc-500">
+            同じ答えばかりだと、
+            <br />
+            あなたらしいタイプが出にくくなります。
+          </p>
+          <WhiteButton onClick={restart}>もう一度答える</WhiteButton>
+          <button onClick={() => setStep("complete")} className="text-sm font-bold text-zinc-500 underline underline-offset-4">
+            このまま結果を見る
+          </button>
+        </div>
+      </Layout>
+    );
+  }
 
   // ===== 完了画面 =====
   if (step === "complete") {

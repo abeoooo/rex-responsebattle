@@ -129,14 +129,45 @@ export const RESILIENCE_DESCRIPTIONS: Record<Resilience, string> = {
 
 // ===== 採点 =====
 
-/** 回答から4つの軸のスコア（-9〜+9、必ず奇数）を出す。answers[i] が questions[i] の回答 */
+/**
+ * 回答から4つの軸のスコア（-9〜+9、必ず奇数）を出す。answers[i] が questions[i] の回答。
+ *
+ * そのまま足すだけだと、タイプがかたよる。1つの軸は3問なので、「そう思う」で寄る向きが 2対1 になり、
+ * なんでも「そう思う」と答えがちな人は、それだけで E・N・T・P（ENTP）に寄ってしまうため。
+ * そこで、その人の「そう思う」寄りのくせ（全部の回答の平均）を出して、くせの分を各軸から差し引く。
+ *   例：全部の平均が +1（ややそう思う寄り）の人は、E/I の軸で E に 1点ぶん得をしているので、1点引く。
+ * 差し引いたあとは、いちばん近い奇数にする（スコアが 0 = どっちつかず、にならないように）。
+ */
 export function calcScores(answers: number[], questions: Question[]): AxisScores {
-  const scores: AxisScores = { EI: 0, SN: 0, TF: 0, JP: 0 };
+  // 足しただけのスコア（必ず奇数）と、その軸の「そう思う」で寄る向きの合計（3問なら +1 か -1）
+  const raw: AxisScores = { EI: 0, SN: 0, TF: 0, JP: 0 };
+  const lean: AxisScores = { EI: 0, SN: 0, TF: 0, JP: 0 };
   questions.forEach((q, i) => {
     if (q.target === "aggression" || q.target === "resilience") return;
-    scores[q.target] += (answers[i] ?? 0) * q.direction;
+    raw[q.target] += (answers[i] ?? 0) * q.direction;
+    lean[q.target] += q.direction;
   });
+  // 「そう思う」寄りのくせ：全部の回答の合計（平均は、これを質問の数で割ったもの）。小数の誤差を避けるため、割らずに持つ
+  const total = questions.reduce((sum, _, i) => sum + (answers[i] ?? 0), 0);
+  const count = Math.max(1, questions.length);
+
+  const scores: AxisScores = { EI: 0, SN: 0, TF: 0, JP: 0 };
+  for (const axis of AXIS_KEYS) {
+    const adjusted = (raw[axis] * count - total * lean[axis]) / count; // くせの分を差し引いたスコア
+    // ちょうど 0 になったとき（全部同じ答えのときなど）は、足しただけのスコアの向きにする
+    const sign = adjusted !== 0 ? Math.sign(adjusted) : Math.sign(raw[axis]) || 1;
+    const nearestOdd = 2 * Math.round((Math.abs(adjusted) - 1) / 2) + 1; // いちばん近い奇数（1・3・5・7・9）
+    scores[axis] = sign * Math.min(MAX_AXIS_SCORE, nearestOdd);
+  }
   return scores;
+}
+
+/**
+ * 全部の質問に、同じ答えを選んだか（「とてもそう思う」を押し続けた、など）。
+ * 同じ答えばかりだと、どの軸も決め手がなく、必ず同じタイプになる。診断画面で「もう一度答える？」と聞くのに使う
+ */
+export function isAllSameAnswer(answers: number[]): boolean {
+  return answers.length > 1 && answers.every((a) => a === answers[0]);
 }
 
 /** 攻撃性・打たれ強さの質問の回答（その質問が無ければ 0）を取り出す */
@@ -241,8 +272,8 @@ function profileToStats(p: Profile, traits: { aggression: number; resilience: nu
   };
 }
 
-/** LLM に渡す「口調」の説明を、診断結果から作る */
-function profileToTone(p: Profile): string {
+/** LLM に渡す「口調」の説明を、診断結果から作る（lib/prompt.ts が、診断から作った口調かどうかを見分けるのにも使う） */
+export function profileToTone(p: Profile): string {
   const archetype = archetypeOf(p.scores);
   return [
     `${archetype.name}：${archetype.battle ?? archetype.description}`,
