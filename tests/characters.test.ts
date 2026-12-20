@@ -33,7 +33,7 @@ test("キャラの型は、診断の型（S/N × T/F）と合っている", () =
 test("名前はかぶらない。名前・口ぐせ・見た目は空でない", () => {
   assert.equal(new Set(CHARACTERS.map((c) => c.name)).size, 16, "同じ名前のキャラがいる");
   for (const character of CHARACTERS) {
-    assert.ok(character.name.trim() && character.catchphrase.trim() && character.look.trim(), `${character.type} に空の項目がある`);
+    assert.ok(character.name.trim() && character.catchphrase.trim() && character.look.trim() && character.battle.trim(), `${character.type} に空の項目がある`);
   }
 });
 

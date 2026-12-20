@@ -241,8 +241,8 @@ function profileToStats(p: Profile, traits: { aggression: number; resilience: nu
   };
 }
 
-/** LLM に渡す「口調」の説明を、診断結果から作る */
-function profileToTone(p: Profile): string {
+/** LLM に渡す「口調」の説明を、診断結果から作る（lib/prompt.ts が、診断から作った口調かどうかを見分けるのにも使う） */
+export function profileToTone(p: Profile): string {
   const archetype = archetypeOf(p.scores);
   return [
     `${archetype.name}：${archetype.battle ?? archetype.description}`,
