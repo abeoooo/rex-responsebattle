@@ -18,7 +18,7 @@ import {
   toRegularResident,
   type RegularSource,
 } from "../lib/regularRules.ts";
-import { buildThreadPrompt } from "../lib/threadRules.ts";
+import { REGULAR_POST_RATE, buildContinuePrompt, buildThreadPrompt, regularPostTarget } from "../lib/threadRules.ts";
 import type { Avatar } from "../types/index.ts";
 
 /** テスト用の分身 */
@@ -158,4 +158,27 @@ test("AI への指示文に、常連の印と人柄が入る", () => {
   );
   assert.ok(prompt.includes("1: 理想家の分身（ENFP）【常連】熱く語る。人柄：猫好き"));
   assert.ok(prompt.includes("0: 名無しの理屈屋（INTJ）\n"));
+});
+
+test("常連に書いてもらうレスの件数：7割くらい。常連がいない・件数が少ないときは頼まない", () => {
+  const fixed = { name: "名無しの理屈屋", type: "INTJ" };
+  const regular = { name: "理想家の分身", type: "ENFP", note: "熱く語る" };
+  assert.equal(REGULAR_POST_RATE, 0.7);
+  assert.equal(regularPostTarget(20, [fixed, regular]), 14);
+  assert.equal(regularPostTarget(10, [fixed, regular]), 7);
+  assert.equal(regularPostTarget(6, [fixed, regular]), 4);
+  assert.equal(regularPostTarget(3, [fixed, regular]), 0); // 過疎スレの数件は、AI にまかせる
+  assert.equal(regularPostTarget(20, [fixed]), 0); // 常連がいない
+});
+
+test("AI への指示文に、常連のレスの件数が入る（スレを立てるとき・続きを書くとき）", () => {
+  const fixed = { name: "名無しの理屈屋", type: "INTJ" };
+  const regular = { name: "理想家の分身", type: "ENFP", note: "熱く語る" };
+  const req = { residents: [fixed, regular], existingTitles: [] };
+  assert.ok(buildThreadPrompt(req, { count: 20, mood: "hot" }).includes("- 常連のレス：20件のうち14件くらいは、常連（【常連】の人）が書く。残りの6件くらい"));
+  assert.ok(!buildThreadPrompt(req, { count: 2, mood: "dead" }).includes("常連のレス："), "数件のスレでは頼まない");
+  assert.ok(!buildThreadPrompt({ residents: [fixed], existingTitles: [] }, { count: 20, mood: "hot" }).includes("常連のレス："), "常連がいなければ頼まない");
+  const posts = [{ author: 0, text: "スレ立て" }];
+  assert.ok(buildContinuePrompt([fixed, regular], "スレ", posts, 10, "hot").includes("常連のレス：10件のうち7件くらいは"));
+  assert.ok(!buildContinuePrompt([fixed], "スレ", posts, 10, "hot").includes("常連のレス："));
 });

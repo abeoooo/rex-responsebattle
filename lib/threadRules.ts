@@ -121,6 +121,20 @@ export function pickTopic(random: () => number = Math.random): { kind: string; s
 /** スレッドを立てる住人の情報。note は常連の人柄（AI にだけ伝える。決まった住人には無い） */
 export type ThreadResident = { name: string; type: string; note?: string };
 
+/** 常連がいるスレッドで、レスのうち常連（遊んだ人の分身）が書く割合の目安。残りは、決まった住人と通りすがり（名無し）が書く */
+export const REGULAR_POST_RATE = 0.7;
+/** これより少ない件数のときは、件数までは注文しない（過疎スレの1〜3件などは、だれが書くかを AI にまかせる） */
+const REGULAR_TARGET_MIN_POSTS = 5;
+
+/**
+ * count 件のレスのうち、常連に書いてもらう件数の目安。常連がいない・件数が少なすぎるときは 0（＝注文しない）。
+ * 「7割くらい」と割合で頼むだけだと、AI は5割ほどしか常連に書かせなかったので、件数で頼む
+ */
+export function regularPostTarget(count: number, residents: ThreadResident[]): number {
+  if (count < REGULAR_TARGET_MIN_POSTS || !residents.some((r) => r.note)) return 0;
+  return Math.round(count * REGULAR_POST_RATE);
+}
+
 /** 画面から届くリクエスト */
 export type ThreadRequest = {
   residents: ThreadResident[];
@@ -220,7 +234,7 @@ export const THREAD_SYSTEM_PROMPT = `あなたは、匿名掲示板「3ちゃん
 - 「常連」と書いてある住人は、この掲示板で遊んだ人間の分身（コテハン）。書いてある人柄と口調で書き込む。
   常連は別々の場所から来た人どうしで、ふだんは接点がない。性格が違っても意外と話が合って仲良くなったり、からかい合ったり、同じものにハマっていて盛り上がったり、意見が真っ向からぶつかってレスバになったりと、常連どうしでよく絡む。
   常連が2人以上いて、レスの数が足りれば、常連どうしが>>で返し合うやりとりを1往復以上入れる（意外な共通点で意気投合する、ツッコミ合う、言い争う、片方がもう片方をかばう、など）。性格の違う常連どうしは、考え方の違いでぶつかりやすい。
-  常連がいるスレッドでは、レスの数が足りれば、常連は全員1回以上書き込む。常連はこの掲示板の主役なので、レス全体の4割くらいは常連が書く（決まった住人や通りすがりより目立つ）。人柄に書いてある趣味や興味は、話題に合うときだけ出す（毎回ねじ込まない）。
+  常連がいるスレッドでは、レスの数が足りれば、常連は全員1回以上書き込む。常連はこの掲示板の主役なので、レス全体の7割くらいは常連が書く（決まった住人や通りすがりより目立つ）。残りの3割くらいは、決まった住人と通りすがり（名無し）が書く。注文に「常連のレスは○件くらい」とあれば、その件数に合わせる。人柄に書いてある趣味や興味は、話題に合うときだけ出す（毎回ねじ込まない）。
 - 通りすがりは、タイプの決まっていない一般の人。ROMってた人、たまたま来た人、ちょっと口の悪い人、初心者っぽい人など、いろいろな人にする。
 
 ■ スレッドのタイトル（40文字以内）
@@ -279,6 +293,14 @@ function authorList(residents: ThreadResident[]): string {
 ${first}〜${first + GUEST_COUNT - 1}: 通りすがりの名無しさん（番号ごとに別の人。同じ人が何回書いてもよい）`;
 }
 
+/** 注文に足す1行：「常連のレスは○件くらい」。頼まないとき（常連がいない・件数が少ない）は空 */
+function regularOrder(count: number, residents: ThreadResident[]): string {
+  const target = regularPostTarget(count, residents);
+  if (target === 0) return "";
+  return `
+- 常連のレス：${count}件のうち${target}件くらいは、常連（【常連】の人）が書く。残りの${count - target}件くらいを、決まった住人と通りすがりが書く。`;
+}
+
 /** AI への指示（リクエストごとに変わる部分：書き込む人の一覧、もう立っているスレッド、レスの数と雰囲気） */
 export function buildThreadPrompt(req: ThreadRequest, plan: ThreadPlan = { count: 8, mood: "normal" }): string {
   const titles = req.existingTitles.length > 0 ? req.existingTitles.map((t) => `- ${t}`).join("\n") : "（まだない）";
@@ -293,7 +315,7 @@ ${plan.starter !== undefined && req.residents[plan.starter] ? `${plan.starter}�
 - 板：${plan.board ? `${plan.board.label}（${plan.board.about}）` : "雑談"}
 - スレの型：${plan.kind ?? "おまかせ"}
 - お題のヒント：${plan.seed ?? "おまかせ"}
-- レスはちょうど${plan.count}件（1件目のスレ立てを含む）
+- レスはちょうど${plan.count}件（1件目のスレ立てを含む）${regularOrder(plan.count, req.residents)}
 - 雰囲気：${POPULARITY_MOOD[plan.mood]}${plan.quarrel ? `
 - レスバ：${QUARREL_ORDER}` : ""}`;
 }
@@ -330,7 +352,7 @@ ${authorList(residents)}
 ${recent}
 
 このスレッドの続きとして、${posts.length + 1}番から${posts.length + count}番までのレスを、ちょうど${count}件書いてください。
-同じ話をくり返さず、少しずつ話題を広げたり脱線したりする。常連（【常連】の人）は多めに書き込み、常連どうしでも絡む。きれいにまとめたり、締めのあいさつで終わらせたりしない（スレはまだ続く）。>>で返すときは、${posts.length + count}番より前の番号だけにする。
+同じ話をくり返さず、少しずつ話題を広げたり脱線したりする。常連（【常連】の人）は多めに書き込み、常連どうしでも絡む。${regularOrder(count, residents).replace(/^\n- /, "")}きれいにまとめたり、締めのあいさつで終わらせたりしない（スレはまだ続く）。>>で返すときは、${posts.length + count}番より前の番号だけにする。
 ここまでにレスバ（2人が>>でやり返し合っている流れ）があれば、放っておかない。当事者が戻ってきて続ける・片方が去って「逃げたｗ」と言われる・外野が「まだやってて草」と冷やかす・別の人が話を戻す、などで扱う（仲直りやまとめで終わらせない）。
 雰囲気：${POPULARITY_MOOD[mood]}${quarrel ? `
 レスバ：${QUARREL_ORDER}ここまでに言い争いがあれば、それが再燃してもよい。` : ""}${idleMinutes === undefined ? "" : `
