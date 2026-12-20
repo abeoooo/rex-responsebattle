@@ -11,6 +11,9 @@
 // スマホで開いたときは、待機画面（部屋も作らない）の代わりに「PC で開くと診断できる」という案内と、
 // 掲示板へのボタンを出す（components/HostPhoneNotice.tsx）。スマホかどうかは、指で操作する小さい画面かで決める。
 //
+// ※ 「もう一回」（/winner）で戻ってきたときは、待機画面を最初から作り直す（新しい部屋を作り、開始ボタンも押せる状態に戻す）。
+//   前の画面の状態が残る Next.js の仕組みのせいで、前回の「準備中…」が残って押せなかったため（HostPage の key）。
+//
 // この画面だけは PC の横長の画面が前提（ほかの画面はスマホ縦）。
 // 会場のスクリーンに映すので、スクロールなしで1画面に収める。
 // そのために、画面全体を「横 1600 × 縦 900 の紙」として作り、ブラウザの大きさに合わせて丸ごと拡大・縮小している
@@ -81,6 +84,7 @@ const subscribePhone = (onChange: () => void) => {
 };
 
 export default function HostPage() {
+  const { bfcacheId } = useRouter(); // /host を新しく開いたかどうかの目印（下の key で使う）
   // サーバーで作るときは、どちらかわからないので何も出さない（null）。ブラウザで決まってから出す
   const isPhone = useSyncExternalStore(
     subscribePhone,
@@ -89,7 +93,11 @@ export default function HostPage() {
   );
   if (isPhone === null) return null;
   // スマホでは部屋を作らない（HostScreen を出さない）。ここに来るのはブラウザの中だけなので、window をそのまま使える
-  return isPhone ? <HostPhoneNotice url={`${window.location.origin}/host`} /> : <HostScreen />;
+  // key に bfcacheId を使う：この Next.js は、ほかの画面へ移っても前の画面の状態を残しておく（next.config の cacheComponents）。
+  // そのままだと「もう一回」で戻ったとき、前回の「準備中…」（押せないボタン）と、もう始まった前の部屋が残ってしまう。
+  // bfcacheId は、/host を新しく開くたび（router.push やリンク）に変わるので、待機画面を最初から作り直せる
+  // （ブラウザの「戻る」で戻ったときは変わらず、そのまま残る）
+  return isPhone ? <HostPhoneNotice url={`${window.location.origin}/host`} /> : <HostScreen key={bfcacheId} />;
 }
 
 /** PC の待機画面（会場の画面）。開くと部屋を作る */
