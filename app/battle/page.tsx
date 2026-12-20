@@ -16,6 +16,7 @@
 // 投票の欄は、スレッドのいちばん下（コミュニティーノートの下）に出すので、上の発言を読み返しながら投票できる。
 // 右下のボタンは「投票する」になり、押すとスレッドの投票の欄まで移動する。
 // 投票が締め切られたら（時間切れ・PC の「今すぐ結果発表」）、どの端末も自動で勝敗画面（/winner）へ進み、結果を同時に見る。
+// 締め切ったあとに勝敗画面の「レスバを見返す」で戻ってきたときは、自動では移らない（右下の「結果を見る」で勝敗画面へ）。
 // PC で見ているとき（右の列があるとき）は、観客がスマホで見に来られる QR コードを右の列に出す（/watch）。
 // レスバに出るのは2〜4人。3〜4人のときは乱戦で、発言ごとに「言い返した相手」（turn.target）への返信として出す。
 // 「自分」（ホームの左上のアイコン・通知・いいね欄）は、プレイヤー1 として見せる。
@@ -453,9 +454,13 @@ export default function BattlePage() {
     return () => clearTimeout(timer);
   }, [allShown]);
   const voting = votingOpen && noteShown; // 投票の欄を出している
-  // 締め切られたら、みんなで同時に結果を見るため、自動で勝敗画面へ
+  // 投票中に締め切られたら、みんなで同時に結果を見るため、自動で勝敗画面へ（「投票中 → 締め切り」に変わった瞬間だけ）。
+  // 締め切ったあとに勝敗画面の「レスバを見返す」から来たときや、隠しておいた画面に戻ってきたときは、移らない（見返せるように）
+  const prevVotePhase = useRef(vote.phase);
   useEffect(() => {
-    if (vote.phase === "closed") router.push("/winner");
+    const prev = prevVotePhase.current;
+    prevVotePhase.current = vote.phase;
+    if (prev === "open" && vote.phase === "closed") router.push("/winner");
   }, [vote.phase, router]);
   // 投票の欄が出たとき、欄が見えるまでスクロールする。
   //   PC … 会場の画面なので、残り時間と票の数が見えるように、いつも動かす
@@ -501,11 +506,23 @@ export default function BattlePage() {
     if (raw) sessionStorage.removeItem(RETURN_KEY);
     if (mountedOnce.current) return; // 隠しておいた画面に戻ってきただけ。状態は残っているので、何もしない
     mountedOnce.current = true;
-    if (!raw) return;
+    if (!raw) {
+      // 勝敗画面の「レスバを見返す」から来たとき（URL に ?review=1）は、最初からスレッドを開き、全部の発言を出しておく
+      if (battle && new URLSearchParams(window.location.search).get("review") === "1") {
+        const past = Date.now() - 10 * 60_000; // 十分前に出たことにする（いいね等も伸びきった数で出る）
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- 見返すときの状態や、保存した状態の復元は、マウントしてバトルが読めたあとにしか作れない
+        setView({ name: "thread" });
+        setThreadAt(past);
+        announced.current = true; // 部屋にスレッドを開いた時刻を送り直さない
+        setShown(battle.turns.length);
+        setAppearedAt(battle.turns.map(() => past));
+        setNow(Date.now());
+      }
+      return;
+    }
     try {
       const s = JSON.parse(raw) as ReturnSnapshot;
       if (s.key !== battleKey) return;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- 保存した状態の復元は、マウントしてバトルが読めたあとにしかできない
       setView(s.view);
       setHomeTab(s.homeTab);
       setStartedAt(s.startedAt);
@@ -524,7 +541,7 @@ export default function BattlePage() {
     } catch {
       // 読めなければ、いつもどおり最初から見せる
     }
-  }, [battleKey]);
+  }, [battleKey, battle]);
   /** 掲示板へ移る前に、いまの状態を置いておく（戻ったら上の処理で元に戻す） */
   const saveForReturn = () => {
     if (!battleKey) return;
