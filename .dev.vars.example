@@ -16,4 +16,7 @@ USE_MOCK=true
 # DISCORD_CLIENT_ID=123456789012345678
 # DISCORD_CLIENT_SECRET=xxxxxxxx
 # DISCORD_PUBLIC_KEY=xxxxxxxx
+# 管理画面（/admin）を見られる人の、Discord のユーザーID（カンマ区切りで何人でも）。書かなければ、だれも見られない
+# 自分の ID は、Discord でログインして /admin を開くと出る。Discord ログインの設定（上の2行）も必要
+# ADMIN_DISCORD_IDS=123456789012345678
 # GITHUB_TOKEN=xxxxxxxx

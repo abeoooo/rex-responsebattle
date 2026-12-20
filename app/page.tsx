@@ -8,6 +8,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import AdminLink from "@/components/AdminLink";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import { questions } from "@/data/questions";
@@ -101,6 +102,9 @@ export default function TopPage() {
             ))}
           </ul>
         </section>
+
+        {/* 管理画面へのボタン。管理者としてログインしている人にだけ出る（ふつうの人には何も出ない） */}
+        <AdminLink className="self-center" />
       </Screen>
     </div>
   );
