@@ -1,6 +1,7 @@
 // このファイルは何をするか：
 // 終わったレスバを、データベース（Cloudflare の D1）に保存したり、新しい順に読み出したりする。
 // バトル画面（/battle）のタイムラインに「ほかの人たちの今までのレスバ」を流すのに使う。
+// 掲示板の「実況スレ」（lib/liveThreadRules.ts）を立てるときにも、少し前のレスバを読む（listBattlesSince）。
 // サーバー側（app/api/）からだけ使う。保存する中身の形は lib/pastBattles.ts にある。
 //
 // 表（テーブル）は1つ：
@@ -44,6 +45,25 @@ export async function saveBattle(battle: Omit<PastBattle, "id" | "createdAt">): 
 type BattleRow = { id: string; created_at: number; opening: string; players: string; turns: string };
 
 /** 新しい順に、limit 個のレスバを読み出す */
+/**
+ * since（ミリ秒）より後に作られたレスバを、古い順に読む（最大 limit 個）。
+ * 掲示板の「実況スレ」にするレスバを探すのに使う（lib/liveThreadRules.ts）
+ */
+export async function listBattlesSince(since: number, limit = 20): Promise<PastBattle[]> {
+  const db = await getBattleDb();
+  const { results } = await db
+    .prepare(`SELECT id, created_at, opening, players, turns FROM battles WHERE created_at > ? ORDER BY created_at ASC LIMIT ?`)
+    .bind(since, limit)
+    .all<BattleRow>();
+  return results.map((r) => ({
+    id: r.id,
+    createdAt: r.created_at,
+    opening: r.opening,
+    players: JSON.parse(r.players),
+    turns: JSON.parse(r.turns),
+  }));
+}
+
 export async function listRecentBattles(limit: number): Promise<PastBattle[]> {
   const db = await getBattleDb();
   const { results } = await db
