@@ -1,5 +1,5 @@
 // このファイルは何をするか：
-// GET /api/thread/live?opening=最初のつぶやき&name=1人目の名前 — 結果画面（/winner）が、自分のレスバの「実況スレ」を探すのに使う。
+// GET /api/thread/live?opening=最初のつぶやき&name=1人目の名前 — 結果画面（/winner）などが、自分のレスバの「実況スレ」を探すのに使う。
 //   返事：{ battleId }  … 保存されているレスバの id（見つからなければ null。見本のバトルは保存しないので null）
 // 結果画面は、battleId があれば「掲示板の実況スレを見る」のリンク（/thread?live=battleId）を出す。
 // 実況スレそのものは、掲示板を開いたときにサーバーが立てる（app/api/thread/route.ts）。掲示板の画面は、立ったら自動で開く。
