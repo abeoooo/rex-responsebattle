@@ -115,7 +115,8 @@ export function RightSidebar({
   const lang = useLang();
   const [query, setQuery] = useState(""); // 検索欄の文字（打てるだけ。検索はしない）
   return (
-    <aside className={`sticky top-0 h-dvh w-[350px] shrink-0 flex-col gap-4 overflow-y-auto px-6 py-2 ${className}`}>
+    <aside className={`sticky top-0 h-dvh w-[350px] shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain px-6 py-2 [&>*]:shrink-0 ${className}`}>
+      {/* 中身が縮まないように [&>*]:shrink-0 を付ける（付けないと、中身が画面の高さに押しつぶされて下が切れ、スクロールできない） */}
       {/* 検索ボックス（文字は打てるが、検索はしない） */}
       <div className="flex items-center gap-3 rounded-full border border-[#2f3336] bg-black px-4 py-2.5 text-[15px] text-[#71767b]">
         <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2}>
