@@ -39,6 +39,7 @@ import JudgePost from "@/components/JudgePost";
 import { MAX_GROW_MS, growthAt, grown, hitTurns, turnCounts } from "@/components/likes";
 import { InteractionsContext, type Interactions } from "@/components/PostInteractions";
 import ProfilePanel, { type ProfileUser } from "@/components/ProfilePanel";
+import { PullIndicator, usePullToRefresh } from "@/components/PullToRefresh";
 import ReplyPost from "@/components/ReplyPost";
 import SearchPanel, { type SearchUser } from "@/components/SearchPanel";
 import { DmPanel, ExplorePanel, MessagesPanel, NotificationsPanel, type BattleNotification, type NotificationActor } from "@/components/SnsPanels";
@@ -299,6 +300,8 @@ export default function BattlePage() {
   const [bookmarks, setBookmarks] = useState<PostMeta[]>([]); // ブックマークした投稿（新しいものが上）
   // 自分のプロフィールを編集した自己紹介（名前は変えられない）。なければ、初期の内容を使う
   const [myBio, setMyBio] = useState<string | null>(null);
+  // プルトゥリフレッシュ（引っ張りの動き）。回るマークは、タブ（ヘッダー）の下に出す
+  const pullToRefresh = usePullToRefresh();
   const [reportedIds, setReportedIds] = useState<string[]>([]);
   const openMenu = setMenuMeta; // 投稿のメニューを開く（setState は毎回同じ関数なので、そのまま渡す）
   const bottomRef = useRef<HTMLDivElement>(null); // スレッドのいちばん下（自動スクロール用）
@@ -1340,6 +1343,7 @@ export default function BattlePage() {
           resultLabel={votingOpen ? "投票へ" : "結果を見る"}
         />
         <Screen bare className="md:mx-0 md:max-w-[600px] md:border-x md:border-[#2f3336]">
+          <div {...pullToRefresh.handlers}>
           {/* 上に固定する見出し */}
           <header className="sticky top-0 z-10 border-b border-[#2f3336] bg-black/65 backdrop-blur-md">
             {view.name === "home" ? (
@@ -1411,6 +1415,7 @@ export default function BattlePage() {
                 )}
               </div>
             )}
+            {view.name !== "explore" && <PullIndicator pull={pullToRefresh.pull} refreshing={pullToRefresh.refreshing} />}
           </header>
 
           <section className="flex flex-1 flex-col">
@@ -1420,7 +1425,15 @@ export default function BattlePage() {
             {view.name === "pastThread" && pastThread(view.index)}
             {view.name === "detail" && detailPage(view.post)}
             {view.name === "quotes" && quotesPage(view.post)}
-            {view.name === "explore" && <ExplorePanel players={players} battlePosts={turns.length} onTrend={openSearch} onProfile={openProfile} />}
+            {view.name === "explore" && (
+              <ExplorePanel
+                players={players}
+                battlePosts={turns.length}
+                onTrend={openSearch}
+                onProfile={openProfile}
+                pullIndicator={<PullIndicator pull={pullToRefresh.pull} refreshing={pullToRefresh.refreshing} />}
+              />
+            )}
             {view.name === "search" && <SearchPanel key={view.query} {...searchView(view.query)} />}
             {view.name === "notifications" && <NotificationsPanel items={notifications} />}
             {view.name === "messages" && <MessagesPanel onOpen={(index) => go({ name: "dm", index })} />}
@@ -1489,6 +1502,7 @@ export default function BattlePage() {
               );
             })}
           </nav>
+          </div>
         </Screen>
         <RightSidebar
           className="hidden lg:flex"

@@ -50,9 +50,11 @@ export function ExplorePanel({
   battlePosts,
   onTrend,
   onProfile,
+  pullIndicator,
 }: {
   players: Player[];
   battlePosts: number;
+  pullIndicator?: ReactNode; // プルトゥリフレッシュの回るマーク（検索・タブの下に出す）
   onTrend: (trend: Trend) => void; // トレンドを押したとき（そのワードの検索結果へ）
   onProfile: (who: PlayerIndex | string) => void; // 人を押したときにプロフィールを開く（番号 = レスバに出た人、それ以外は @ID）
 }) {
@@ -77,6 +79,8 @@ export function ExplorePanel({
 
   return (
     <>
+      {/* 検索とタブは上に固定する（引っ張っても動かない）。その下の一覧だけが、引っ張りで動く */}
+      <div className="sticky top-[53px] z-10 bg-black/65 backdrop-blur-md">
       <div className="px-4 py-2">
         <div className="flex items-center gap-2 rounded-full bg-[#202327] px-4 py-2.5 text-[15px] text-[#71767b]">
           <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -103,6 +107,8 @@ export function ExplorePanel({
           </button>
         ))}
       </nav>
+      </div>
+      {pullIndicator}
 
       <TrendsPanel title={tl(lang, current.title)} trends={lists[tab]} onTrend={onTrend} wrap={tab === "news"} />
 
