@@ -4,6 +4,7 @@
 // データベースには触らない、計算だけのファイル。データベースを使う処理は lib/roomStore.ts にある。
 
 import type { Avatar, AxisScores, Profile, Stats } from "@/types";
+import { characterOf } from "../data/characters.ts";
 
 /** 1つの部屋に入れる人数の上限 */
 export const MAX_PLAYERS = 4;
@@ -199,7 +200,7 @@ function normalizeForSearch(text: string): string {
 }
 
 /**
- * 前に診断した人の一覧を、言葉でしぼり込む。名前・タイプ（例：ENTP）・キャラの型（例：理屈屋）のどれかに含まれていれば残す。
+ * 前に診断した人の一覧を、言葉でしぼり込む。名前・タイプ（例：ENTP）・キャラの名前（例：屁理屈ジャグラー）・キャラの型（例：理屈屋）のどれかに含まれていれば残す。
  * 空白で区切って2つ以上の言葉を入れたら、全部に当てはまる人だけを残す（例：「たろう entp」）。
  * 何も入れていなければ、全員をそのまま返す。
  */
@@ -207,7 +208,7 @@ export function searchPastPeople(people: PastPerson[], query: string): PastPerso
   const words = normalizeForSearch(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return people;
   return people.filter((person) => {
-    const target = normalizeForSearch(`${person.name} ${person.type} ${person.archetype}`);
+    const target = normalizeForSearch(`${person.name} ${person.type} ${characterOf(person.type)?.name ?? ""} ${person.archetype}`);
     return words.every((word) => target.includes(word));
   });
 }

@@ -2,6 +2,8 @@
 // PC の待機画面（/host）。会場のスクリーンに映す画面。
 // 1. 開くと部屋ができて、スマホ用の入口（QR コード）が出る
 // 2. スマホで診断を終えた人の結果（タイプ）が、右側に順に並ぶ（2秒ごとに更新、最大4人）。
+//    タイプの横には、そのタイプのキャラの名前と口ぐせを出す（例：ENTJ 仕切りたがりの議長「結論から言おう。」。data/characters.ts）。
+//    キャラの絵は出さない（人の顔は Discord のアイコンで見せる）
 //    Discord でログインして参加した人は、Discord の名前とアイコンで表示する
 // 3. 「前に診断した人を呼ぶ」で、前に診断した人の結果を、空いている席に入れられる（その場に人が足りないとき用）
 // 4. 開始ボタンを押すと、バトル画面（/battle）へ進む
@@ -31,6 +33,7 @@ import QrCode from "@/components/QrCode";
 import HostPhoneNotice from "@/components/HostPhoneNotice";
 import { useGame } from "@/context/GameContext";
 import { callPastPerson, createRoom, fetchPastPeople, fetchRoom, removePastPerson, setBattleRoomCode, startRoom } from "@/lib/roomClient";
+import { characterOf } from "@/data/characters";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, type AxisKey } from "@/lib/diagnosis";
 import {
   MIN_PLAYERS_TO_START,
@@ -428,7 +431,8 @@ function PastPeopleDialog({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-2xl font-black">{person.name}</span>
                     <span className="block truncate text-lg text-zinc-600">
-                      <span className="font-black tracking-wider text-zinc-900">{person.type}</span> {person.archetype}・{formatDay(person.joinedAt)}
+                      <span className="font-black tracking-wider text-zinc-900">{person.type}</span> {characterOf(person.type)?.name ?? person.archetype}・
+                      {formatDay(person.joinedAt)}
                     </span>
                   </span>
                 </button>
@@ -497,6 +501,7 @@ function ParticipantCard({
   const { avatar, user } = participant;
   const { profile } = avatar;
   const archetype = archetypeOf(profile.scores);
+  const character = characterOf(profile.type); // タイプのキャラ（例：ENTJ → 仕切りたがりの議長）。見つからないときは、キャラの型（理屈屋など）を出す
   const style = SLOT_STYLES[index % SLOT_STYLES.length];
   return (
     <div className="flex min-h-0 flex-col justify-center gap-4 overflow-hidden rounded-3xl border-2 border-zinc-300 bg-white p-6">
@@ -525,11 +530,21 @@ function ParticipantCard({
           </>
         )}
       </div>
-      {/* 2行目：タイプ（4文字。例：ENTP）と、その説明 */}
+      {/* 2行目：タイプ（4文字。例：ENTP）と、そのタイプのキャラの名前・口ぐせ */}
       <div className="flex items-center gap-4">
         <p className={`shrink-0 text-4xl font-black tracking-wider ${style.text}`}>{profile.type}</p>
         <p className="min-w-0 text-lg leading-snug text-zinc-800">
-          <span className={`font-black ${style.text}`}>{profile.archetype}</span>：{archetype.description}
+          {character ? (
+            <>
+              {/* 名前と口ぐせは行を分ける（続けて書くと、口ぐせが文の途中で折り返して読みにくい） */}
+              <span className={`block text-2xl font-black ${style.text}`}>{character.name}</span>
+              <span className="block">「{character.catchphrase}」</span>
+            </>
+          ) : (
+            <>
+              <span className={`font-black ${style.text}`}>{profile.archetype}</span>：{archetype.description}
+            </>
+          )}
         </p>
       </div>
       <ul className="grid grid-cols-2 gap-x-6 gap-y-3">
