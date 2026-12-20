@@ -4,7 +4,17 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ARCHETYPES, AXIS_KEYS, RESILIENCE_DESCRIPTIONS, answersToAvatar, axisDetails, diagnose, traitRatio } from "../lib/diagnosis.ts";
+import {
+  ARCHETYPES,
+  AXIS_KEYS,
+  RESILIENCE_DESCRIPTIONS,
+  answersToAvatar,
+  axisDetails,
+  calcScores,
+  diagnose,
+  isAllSameAnswer,
+  traitRatio,
+} from "../lib/diagnosis.ts";
 import { ANSWER_CHOICES, questions } from "../data/questions.ts";
 
 // 選択肢の点数
@@ -145,4 +155,33 @@ test("口調の説明は、どんな答え方でも300文字以内（部屋に�
 test("打たれ強さ「繊細」：動揺はするが、逃げて終わらない（レスバの AI が撤退させないように）", () => {
   assert.ok(!RESILIENCE_DESCRIPTIONS.繊細.includes("撤退"));
   assert.match(RESILIENCE_DESCRIPTIONS.繊細, /言い返すのはやめない/);
+});
+
+test("かたより直し：「そう思う」寄りに答えがちな人の分を差し引く（それだけで ENTP に寄らない）", () => {
+  // 軸の質問は全部「ややそう思う」、ほかの8問は全部「とてもそう思う」と答えた人。
+  // 足しただけだと、どの軸も 2対1 の多いほう（E・N・T・P）に +1 ずつ寄る。
+  // でも、この人は何にでも「そう思う」と答えているだけ（平均 +1.8）なので、差し引くと逆の文字になる
+  const answers = questions.map((q) => (q.target === "aggression" || q.target === "resilience" ? A : B));
+  assert.deepEqual(calcScores(answers, questions), { EI: -1, SN: 1, TF: -1, JP: 1 });
+});
+
+test("かたより直し：はっきり答えた人のタイプは変わらない。スコアはいつも -9〜+9 の奇数", () => {
+  // E・S・T・J に全部「とても」寄りで答えた人
+  const strong = questions.map((q) => 3 * q.direction);
+  assert.deepEqual(calcScores(strong, questions), { EI: 9, SN: 9, TF: 9, JP: 9 });
+  // でたらめな答えを何通りか試して、どれも奇数で範囲に収まることを確かめる
+  const values = [A, B, C, D];
+  for (let seed = 0; seed < 200; seed++) {
+    const answers = questions.map((_, i) => values[(seed * 7 + i * (seed % 5) + i * i) % 4]);
+    for (const score of Object.values(calcScores(answers, questions))) {
+      assert.ok(Math.abs(score) % 2 === 1 && Math.abs(score) <= 9, `スコアが ${score} になりました`);
+    }
+  }
+});
+
+test("全部同じ答えかどうかを見分ける（診断画面で「もう一度答える？」と聞くため）", () => {
+  assert.equal(isAllSameAnswer(Array(questions.length).fill(A)), true);
+  assert.equal(isAllSameAnswer(Array(questions.length).fill(D)), true);
+  assert.equal(isAllSameAnswer([...Array(questions.length - 1).fill(A), B]), false);
+  assert.equal(isAllSameAnswer([]), false);
 });
