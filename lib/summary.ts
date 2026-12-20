@@ -97,12 +97,15 @@ export function dataSummary(battle: Battle): string {
   const first = turns[0];
   const picks = [Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1].map((i) => turns[i]);
   const strongest = turns.reduce((best, t) => (t.damage > best.damage ? t : best), turns[0]);
-  const name = (p: number) => battle.avatars[p].name;
+  const name = (p: number) => battle.avatars[p]?.name ?? "だれか";
 
   // 与えたダメージの合計で、優勢な人を決める（数字は書かない）
-  const totals = battle.avatars.map((_, p) => turns.filter((t) => t.speaker === p).reduce((sum, t) => sum + t.damage, 0));
+  // （ダメージが数でないとき（壊れたデータ）は 0 として数える。優勢な人が決められなければ「互角」にする）
+  const totals = battle.avatars.map((_, p) =>
+    turns.filter((t) => t.speaker === p).reduce((sum, t) => sum + (Number.isFinite(t.damage) ? t.damage : 0), 0),
+  );
   const top = totals.indexOf(Math.max(...totals));
-  const tied = totals.filter((v) => v === totals[top]).length > 1;
+  const tied = top < 0 || totals.filter((v) => v === totals[top]).length > 1;
 
   // 途中の流れは、同じ言い回しを繰り返さないように、場面ごとに違う文にする
   const middle = [
