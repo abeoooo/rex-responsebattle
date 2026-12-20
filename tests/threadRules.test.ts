@@ -13,6 +13,7 @@ import {
   MAX_POSTS,
   MAX_POST_LENGTH,
   POPULARITY_MOOD,
+  THREAD_SYSTEM_PROMPT,
   authorOf,
   buildContinuePrompt,
   buildThreadPrompt,
@@ -199,4 +200,9 @@ test("レスバ：起こすときだけ、新しいスレと続きの指示文�
   const posts = [{ author: 0, text: "スレ立て" }];
   assert.match(buildContinuePrompt(residents, "スレ", posts, 10, "hot", "雑談", undefined, true), /レスバ：/);
   assert.doesNotMatch(buildContinuePrompt(residents, "スレ", posts, 10, "hot"), /レスバ：/);
+});
+
+test("指示文：イッチの取り違えを防ぎ、続きでは途中のレスバを放っておかないように頼む", () => {
+  assert.match(THREAD_SYSTEM_PROMPT, /イッチ」として質問に答えたり話を進めたりするのは、1件目を書いた人だけ/);
+  assert.match(buildContinuePrompt(residents, "スレ", goodReply.posts, 5, "normal"), /レスバ.*放っておかない/);
 });
