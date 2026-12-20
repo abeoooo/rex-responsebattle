@@ -24,6 +24,7 @@
 // ※ ここへは、レスバ画面（/battle）の下のナビゲーション「掲示板」と、待機画面（/host）の「掲示板を見る」から来る。
 //   レスバ画面から来たとき（URL に ?from=timeline）か、このタブにレスバの分身が残っているとき（URL を開き直した・別の道から来た）は、
 //   いちばん上に「← タイムラインに戻る」の帯を出す（押すとレスバ画面に戻る）。帯はスクロールしても上に残る。
+//   レスバ画面の「3ch速報」のまとめ投稿から来たとき（URL に ?t=スレッドの id）は、最初からそのスレッドを開く。
 // ※ 本物の掲示板っぽくするため、広告（data/ads.ts）を出す。YouTube の動画と、会社のサイトへのリンクを交互に出す。
 //   一覧の上に1つ、スレッドのタイトルの下に1つ、レス AD_EVERY 件ごとに1つ、画面の下に固定で1つ（× で閉じられる）。
 //   PC のように画面が広いとき（lg 以上）は、横いっぱいを使う3列にする（左：会社の広告欄、真ん中：掲示板、右：動画の広告欄）。
@@ -145,6 +146,7 @@ export default function ThreadPage() {
   const [query, setQuery] = useState(""); // 検索の言葉
   const [bannerClosed, setBannerClosed] = useState(false); // 下の広告を × で閉じたか
   const bottomRef = useRef<HTMLDivElement>(null);
+  const startOpened = useRef(false); // URL の ?t= のスレッドを、最初の読み込みで開いたか（2回目からは開かない）
 
   // 数秒ごとに、サーバーへ掲示板を読みに行く（新しいスレッドは、サーバーが立てて保存している）
   useEffect(() => {
@@ -160,6 +162,15 @@ export default function ThreadPage() {
         setOffset(diff);
         setNow(data.now);
         setOpenedAt((t) => t ?? data.now);
+        // 最初の読み込みのときだけ、URL の ?t= で指定されたスレッドを開く（まとめ投稿から来たとき）
+        if (!startOpened.current) {
+          startOpened.current = true;
+          const first = new URLSearchParams(window.location.search).get("t");
+          if (first && data.threads.some((t) => t.id === first)) {
+            setSeen((s) => new Set(s).add(first));
+            setOpenId(first);
+          }
+        }
         setFailed(false);
       } catch (e) {
         console.warn("[thread] 掲示板を読み込めませんでした:", e); // 次の回にまた試す
