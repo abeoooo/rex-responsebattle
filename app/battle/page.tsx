@@ -24,6 +24,8 @@
 // 結果画面でそれを待っていて、届いたらこの画面を開く（スマホではレスバを作らず、届いたものをそのまま同じように出す）。
 // 発言は、どの端末も「PC がスレッドを開いた時刻 + 番号 × TURN_INTERVAL_MS」に出すので、PC とスマホで同時に出る。
 // PC はスレッドを開いた時刻を部屋に送り、スマホはそれを1秒ごとに見に行く（端末ごとの時計のズレはサーバーの時計で直す）。
+// スマホは、PC が開始を押したらすぐこの画面に来て、スレッドを開いた状態で待つ。PC は、レスバができる前から
+// 「出る人」と「最初のつぶやき」を部屋に送るので、AI が作っている間も、スマホに同じつぶやきと「返事を考えています」が出る。
 // スマホとパソコンで見た目を変える：スマホは下にナビゲーション、パソコン（画面が広いとき）は
 // 左にナビゲーション・右にトレンドの列を出す（components/DesktopSidebars.tsx）。
 
@@ -65,7 +67,7 @@ import {
   type Trend,
 } from "@/components/timelineFillers";
 import { useGame } from "@/context/GameContext";
-import { fetchRoomBattle, getBattleRoomCode, getWatchRoomCode, sendThreadOpenedAt, shareBattleToRoom } from "@/lib/roomClient";
+import { fetchRoomProgress, getBattleRoomCode, getWatchRoomCode, sendThreadOpenedAt, shareBattleToRoom, sharePendingToRoom } from "@/lib/roomClient";
 import { FIRST_TURN_DELAY_MS, TURN_INTERVAL_MS, turnDueAt } from "@/lib/sharedBattle";
 import { PLAYER_BANNER, PLAYER_BG, PLAYER_HANDLES, colorOf, playerOfHandle } from "@/lib/players";
 import { ROUNDS } from "@/lib/prompt";
@@ -384,19 +386,43 @@ export default function BattlePage() {
     return () => clearTimeout(timer);
   }, [battle, shown, threadAt]);
 
-  // スマホ：PC がスレッドを開いた時刻を、1秒ごとに見に行く（わかったら止める）
+  // スマホ：PC の進み具合を、1秒ごとに見に行く（レスバと、PC がスレッドを開いた時刻がそろったら止める）。
+  //   レスバができる前 … PC が打った最初のつぶやきを出す（下に「返事を考えています」）
+  //   レスバができたら … それを受け取って、PC と同じタイミングで発言を出す
   useEffect(() => {
     const code = getWatchRoomCode();
-    if (!code || threadAt !== null) return;
+    if (!code || (battle && threadAt !== null)) return;
     const timer = setInterval(() => {
-      fetchRoomBattle(code)
-        .then((watched) => {
-          if (watched?.threadAt != null) setThreadAt(watched.threadAt);
+      fetchRoomProgress(code)
+        .then(({ watched, pending }) => {
+          if (watched) {
+            if (!battle) {
+              setOpening(watched.shared.opening);
+              setBattle(watched.shared.battle);
+            }
+            if (watched.threadAt != null) setThreadAt(watched.threadAt);
+          } else if (pending && pending.opening !== opening) {
+            setOpening(pending.opening);
+          }
         })
         .catch(() => {}); // 一時的な通信エラーは無視して、次の回でやり直す
     }, WATCH_POLL_MS);
     return () => clearInterval(timer);
-  }, [threadAt]);
+  }, [battle, threadAt, opening, setOpening, setBattle]);
+
+  // スマホ：開いたらすぐスレッドを出す（PC と同じ画面。タイムラインからスレッドを押す手間をなくす）
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- スマホかどうかは、ブラウザで開いてからしかわからない
+    if (getWatchRoomCode()) setView((v) => (v.name === "home" ? { name: "thread" } : v));
+  }, []);
+
+  // PC（部屋のレスバ）：レスバができる前に、出る人と最初のつぶやき（まだなら null）を部屋に送る。
+  // スマホはこれを見て、AI がレスバを作っている間も、PC と同じ画面（最初のつぶやきと「返事を考えています」）を出す
+  useEffect(() => {
+    const code = getBattleRoomCode();
+    if (!code || getWatchRoomCode() || !avatars || battle) return;
+    sharePendingToRoom(code, { avatars, opening }).catch(() => {}); // 送れなくても、PC の画面はそのまま進める
+  }, [avatars, opening, battle]);
 
   // PC：スレッドを開いたら、その時刻（サーバーの時計に直したもの）を部屋に送る（スマホがこれに合わせる）。
   // レスバを部屋に送れたあとで送る（送れていなければ、スマホにはレスバ自体が届いていない）。送れなかったら3回までやり直す
@@ -658,11 +684,17 @@ export default function BattlePage() {
 
   // 「〇〇さんが返信を入力中」
   // 返事を待っている間（打ったあと、AI の返事が届くまで）も、「入力中」を出す
-  const typingName = nextSpeaker?.name ?? (opening && !liveBattle ? avatars[1]?.name : undefined);
+  // スマホで、PC がまだ最初のつぶやきを打っていないときは「（プレイヤー1）さんが最初のポストを考えています」
+  const waitingOpening = isWatcher && !opening;
+  const typingName = nextSpeaker?.name ?? (opening && !liveBattle ? avatars[1]?.name : waitingOpening ? avatars[0]?.name : undefined);
   const typing = typingName && (
     <p className="flex items-center gap-2 border-b border-[#2f3336] px-4 py-3 text-[13px] text-[#71767b]">
       <span className="animate-pulse text-lg leading-none">•••</span>
-      {turns.length === 0 ? `${typingName}さんが返事を考えています` : `${typingName}さんが返信を入力中`}
+      {waitingOpening
+        ? `${typingName}さんが最初のポストを考えています`
+        : turns.length === 0
+          ? `${typingName}さんが返事を考えています`
+          : `${typingName}さんが返信を入力中`}
     </p>
   );
 
@@ -926,7 +958,8 @@ export default function BattlePage() {
     homeTab === "recommend" ? (
       <>
         {/* 最初のつぶやき：打つ前は入力欄、打った後は自分の投稿（バトルが届いたら、下の「レス」に変わる） */}
-        {!opening ? (
+        {!opening && isWatcher ? null : !opening ? (
+          // スマホ（PC のレスバを見ている側）は打たない（PC が打ったつぶやきが届くのを待つ）
           <OpeningComposer
             name={avatars[0].name}
             onSubmit={(text) => {
@@ -1507,7 +1540,7 @@ export default function BattlePage() {
 
           {/* 右下の丸いボタン（終わったら「結果を見る」）。スマホだけ（パソコンは左の列の青いボタン） */}
           <div className="pointer-events-none fixed inset-x-0 bottom-[68px] z-20 mx-auto flex w-full max-w-md justify-end px-4 md:hidden">
-            {finished ? (
+            {liveBattle && finished ? (
               <button
                 onClick={showResult}
                 className="pointer-events-auto rounded-full bg-[#1d9bf0] px-6 py-3.5 text-[15px] font-bold text-white shadow-lg shadow-black/50 active:bg-[#1a8cd8]"

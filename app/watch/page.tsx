@@ -1,7 +1,7 @@
 // このファイルは何をするか：
 // 「見るだけ」の人（観客）の待ち画面（/watch?room=部屋コード）。診断はせず、会場の画面で始まるのを待つ。
 // 部屋の入口（/join）から、満員のとき・もう始まっているとき・「見るだけにする」を押したときに来る。
-// 1秒ごとに部屋を見に行き、会場の画面でレスバが届いたら、同じレスバの画面（/battle）へ移る。
+// 1秒ごとに部屋を見に行き、会場の画面で始まったら（レスバができる前でも）、同じ画面（/battle）へ移る。
 // もうレスバが終わっていたら（投票の時間に QR を読んだ人）、そのまま勝敗画面（/winner）へ進んで投票できるようにする。
 //
 // ※ レスバ（口論バトル）のことは、始まるまで内緒なので、画面に出す文言に「分身」「レスバ」「バトル」などを入れないこと。
@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 import Screen from "@/components/Screen";
 import { useGame } from "@/context/GameContext";
 import { normalizeRoomCode } from "@/lib/roomRules";
-import { fetchRoomBattle, setJoinedRoomCode, setWatchRoomCode } from "@/lib/roomClient";
+import { fetchRoomProgress, setJoinedRoomCode, setWatchRoomCode } from "@/lib/roomClient";
 import { turnDueAt } from "@/lib/sharedBattle";
 
 const WATCH_INTERVAL_MS = 1000; // 会場の画面で始まったかを見に行く間隔
@@ -42,14 +42,22 @@ export default function WatchPage() {
 
     let moved = false;
     const check = () => {
-      fetchRoomBattle(code)
-        .then((watched) => {
-          if (!watched || moved) return;
+      fetchRoomProgress(code)
+        .then(({ watched, pending }) => {
+          if ((!watched && !pending) || moved) return;
           moved = true;
           clearInterval(timer);
-          const { shared, threadAt } = watched;
           const { setAvatars, setOpening, setBattle } = gameRef.current;
           setWatchRoomCode(code); // この部屋の PC の進み具合に合わせて見る
+          if (!watched) {
+            // まだレスバができていない：出る人と最初のつぶやきだけ持って移り、バトル画面で届くのを待つ
+            setAvatars(pending!.avatars);
+            setOpening(pending!.opening);
+            setBattle(null);
+            router.push("/battle");
+            return;
+          }
+          const { shared, threadAt } = watched;
           setAvatars(shared.battle.avatars);
           setOpening(shared.opening);
           setBattle(shared.battle);
