@@ -10,12 +10,13 @@
 //   profiles     … Discord でログインした人の、性格を推測する材料と、人物メモ（読み書きは lib/profileStore.ts）
 //   room_battles … PC が作ったレスバと、PC がスレッドを開いた時刻（スマホにも同じタイミングで見せるため。lib/sharedBattle.ts）
 //                  投票を PC が締め切った時刻（vote_closed_at）も、ここに入れる
+//   rooms.pending … レスバができる前の「出る人」と「最初のつぶやき」（スマホが、AI が作っている間も PC と同じ画面にいるため）
 //   room_votes   … レスバのあとの投票。どの部屋で、どの端末が、誰に入れたか（1つの端末につき1票。入れ直すと上書き。lib/vote.ts）
 // ※ 前に使っていた settings の表と、rooms の invite_url の列がデータベースに残っているが、いまは使っていない
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Avatar } from "@/types";
-import type { SharedBattle } from "@/lib/sharedBattle";
+import type { PendingBattle, SharedBattle } from "@/lib/sharedBattle";
 import { countVotes, isVoteClosed, voteDeadline } from "@/lib/vote";
 import {
   MAX_PLAYERS,
@@ -113,6 +114,11 @@ export async function getDb(): Promise<D1> {
     if (!has("user")) await db.prepare(`ALTER TABLE participants ADD COLUMN user TEXT`).run();
     //   past       … 1 なら、待機画面から呼んだ「前に診断した人」（前の結果の写し）。その場で診断した人は 0
     if (!has("past")) await db.prepare(`ALTER TABLE participants ADD COLUMN past INTEGER NOT NULL DEFAULT 0`).run();
+
+    // rooms の表に、あとから足した列
+    //   pending … レスバができる前に PC が送る「出る人」と「最初のつぶやき」（JSON。lib/sharedBattle.ts の PendingBattle）
+    const { results: roomColumns } = await db.prepare(`SELECT name FROM pragma_table_info('rooms')`).all<{ name: string }>();
+    if (!roomColumns.some((column) => column.name === "pending")) await db.prepare(`ALTER TABLE rooms ADD COLUMN pending TEXT`).run();
 
     // profiles の表に、あとから足した列
     //   persona    … 人物メモ（その人らしさを AI がまとめた短い文章。lib/persona.ts）
@@ -421,6 +427,23 @@ export async function getRoomBattle(code: string): Promise<{ shared: SharedBattl
     .bind(code)
     .first<{ data: string; thread_at: number | null }>();
   return row ? { shared: JSON.parse(row.data) as SharedBattle, threadAt: row.thread_at } : null;
+}
+
+/** レスバができる前の「出る人」と「最初のつぶやき」を、部屋に覚える。始まった部屋にだけ保存できる。保存できたら true */
+export async function savePendingBattle(code: string, pending: PendingBattle): Promise<boolean> {
+  const db = await getDb();
+  const result = await db
+    .prepare(`UPDATE rooms SET pending = ? WHERE code = ? AND status = 'started'`)
+    .bind(JSON.stringify(pending), code)
+    .run();
+  return result.meta.changes === 1;
+}
+
+/** 部屋に覚えた「出る人」と「最初のつぶやき」。まだ無ければ null */
+export async function getPendingBattle(code: string): Promise<PendingBattle | null> {
+  const db = await getDb();
+  const row = await db.prepare(`SELECT pending FROM rooms WHERE code = ? AND status = 'started'`).bind(code).first<{ pending: string | null }>();
+  return row?.pending ? (JSON.parse(row.pending) as PendingBattle) : null;
 }
 
 /** PC がスレッドを開いた時刻（サーバーの時計）を覚える。最初の1回だけ（あとから変えると、スマホの進み方がずれる） */

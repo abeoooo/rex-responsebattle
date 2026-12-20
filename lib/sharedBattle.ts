@@ -4,6 +4,8 @@
 // スマホの結果画面はそれを待っていて、届いたら同じレスバの画面（/battle）を開く。
 //
 // できるだけ PC と同じタイミングで発言を出すため、PC がスレッドを開いた時刻（サーバーの時計）も部屋に送る。
+// レスバができる前（AI が作っている間）も、スマホが PC と同じ画面にいられるように、
+// 「出る人」と「最初のつぶやき」（まだ打っていなければ null）を先に部屋に送る（PendingBattle）。
 // どの端末も「スレッドを開いた時刻 + 番号 × TURN_INTERVAL_MS」に発言を出す（端末ごとの時計のズレは、サーバーの時計で直す）。
 //
 // 誰でも送れるデータなので、ここで形と長さを確かめて、知らない項目は捨てる。
@@ -18,6 +20,12 @@ import type { Avatar, Battle, PlayerIndex, Scores, Turn } from "@/types";
 export type SharedBattle = {
   opening: string; // 最初のつぶやき（1レス目）
   battle: Battle;
+};
+
+/** レスバができる前に、スマホに渡すもの。出る人と、最初のつぶやき（PC がまだ打っていなければ null） */
+export type PendingBattle = {
+  avatars: Avatar[];
+  opening: string | null;
 };
 
 /** 次の発言を出すまでの時間 */
@@ -78,13 +86,8 @@ export function parseSharedBattle(input: unknown): SharedBattle | null {
   if (typeof battle !== "object" || battle === null) return null;
   const { avatars, turns, winner, summary } = battle as Record<string, unknown>;
 
-  if (!Array.isArray(avatars) || avatars.length < MIN_PLAYERS_TO_START || avatars.length > MAX_PLAYERS) return null;
-  const cleanAvatars: Avatar[] = [];
-  for (const raw of avatars) {
-    const avatar = parseSharedAvatar(raw);
-    if (!avatar) return null;
-    cleanAvatars.push(avatar);
-  }
+  const cleanAvatars = parseSharedAvatars(avatars);
+  if (!cleanAvatars) return null;
 
   if (!Array.isArray(turns) || turns.length === 0 || turns.length > MAX_TURNS) return null;
   const cleanTurns: Turn[] = [];
@@ -103,6 +106,31 @@ export function parseSharedBattle(input: unknown): SharedBattle | null {
     opening: trimmedOpening,
     battle: { avatars: cleanAvatars, turns: cleanTurns, winner, ...(cleanSummary ? { summary: cleanSummary } : {}) },
   };
+}
+
+/** 出る人の一覧のチェック（2〜4人。人物メモは外す） */
+function parseSharedAvatars(avatars: unknown): Avatar[] | null {
+  if (!Array.isArray(avatars) || avatars.length < MIN_PLAYERS_TO_START || avatars.length > MAX_PLAYERS) return null;
+  const clean: Avatar[] = [];
+  for (const raw of avatars) {
+    const avatar = parseSharedAvatar(raw);
+    if (!avatar) return null;
+    clean.push(avatar);
+  }
+  return clean;
+}
+
+/** レスバができる前に送られてきたもの（出る人・最初のつぶやき）をチェックする。おかしければ null */
+export function parsePendingBattle(input: unknown): PendingBattle | null {
+  if (typeof input !== "object" || input === null) return null;
+  const { avatars, opening } = input as Record<string, unknown>;
+  const cleanAvatars = parseSharedAvatars(avatars);
+  if (!cleanAvatars) return null;
+  if (opening === null || opening === undefined) return { avatars: cleanAvatars, opening: null };
+  if (typeof opening !== "string") return null;
+  const trimmed = opening.trim();
+  if (trimmed === "" || trimmed.length > MAX_OPENING_LENGTH) return null;
+  return { avatars: cleanAvatars, opening: trimmed };
 }
 
 /**

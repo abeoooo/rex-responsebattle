@@ -12,7 +12,8 @@
 //
 // QR コードから来た人（部屋に入っている人）は、この画面を開いたときに結果を会場の画面へ送る。
 // 送れなかったとき（満員・締め切り・電波が悪い）は、理由と「もう一度送る」ボタンを出す。
-// 送れたあとは、1秒ごとに部屋を見に行き、会場の画面でレスバが始まったら、同じレスバの画面（/battle）へ移る。
+// 送れたあとは、1秒ごとに部屋を見に行き、会場の画面で始まったら（PC が開始を押してバトル画面を開いたら）、
+// AI がレスバを作り終わるのを待たずに、PC と同じ画面（/battle）へ移る。レスバは、その画面で届くのを待つ。
 
 "use client";
 
@@ -24,7 +25,7 @@ import { useGame } from "@/context/GameContext";
 import { GROUP_COLORS, characterOf } from "@/data/characters";
 import { fetchMe } from "@/lib/authClient";
 import { AXIS_KEYS, AXIS_RULES, MAX_AXIS_SCORE, archetypeOf, strengthOf, type AxisKey } from "@/lib/diagnosis";
-import { fetchRoomBattle, getJoinedRoomCode, setWatchRoomCode, submitAvatarToRoom } from "@/lib/roomClient";
+import { fetchRoomProgress, getJoinedRoomCode, setWatchRoomCode, submitAvatarToRoom } from "@/lib/roomClient";
 import type { Avatar } from "@/types";
 
 const WATCH_INTERVAL_MS = 1000; // 会場の画面でレスバが始まったかを見に行く間隔
@@ -87,23 +88,23 @@ export default function ResultPage() {
     });
   }, [loaded, myAvatar, sendCount]);
 
-  // 送れたら、会場の画面でレスバが始まるのを待つ。届いたら、そのレスバを持って /battle へ（PC と同じ画面を出す）
+  // 送れたら、会場の画面で始まるのを待つ。始まったら /battle へ（PC と同じ画面を出す）。
+  // レスバがもうできていればそれを持って、まだなら出る人と最初のつぶやき（まだなら無し）だけ持って移る
   useEffect(() => {
     const code = getJoinedRoomCode();
     if (sendStatus !== "sent" || !code) return;
     let moved = false;
     const timer = setInterval(() => {
-      fetchRoomBattle(code)
-        .then((watched) => {
-          if (!watched || moved) return;
+      fetchRoomProgress(code)
+        .then(({ watched, pending }) => {
+          if ((!watched && !pending) || moved) return;
           moved = true;
           clearInterval(timer);
-          const { shared } = watched;
           const { setAvatars, setOpening, setBattle } = gameRef.current;
           setWatchRoomCode(code); // バトル画面は、この部屋の PC の進み具合に合わせて発言を出す
-          setAvatars(shared.battle.avatars);
-          setOpening(shared.opening);
-          setBattle(shared.battle);
+          setAvatars(watched ? watched.shared.battle.avatars : pending!.avatars);
+          setOpening(watched ? watched.shared.opening : pending!.opening);
+          setBattle(watched ? watched.shared.battle : null);
           router.push("/battle");
         })
         .catch(() => {}); // 一時的な通信エラーは無視して、次の回でやり直す
