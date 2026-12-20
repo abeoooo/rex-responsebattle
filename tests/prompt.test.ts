@@ -89,7 +89,7 @@ test("指示文：だんだん感情的になる泥沼のルールがあり、�
   for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
     assert.match(prompt, /だんだん感情的になる/);
     assert.match(prompt, /冷静な討論にしない/);
-    assert.match(prompt, /被害者になる/);
+    assert.match(prompt, /相手を悪者にする/);
     assert.match(prompt, /前の発言を引っ張り出す/);
     assert.match(prompt, /差別・容姿や生まれへの悪口・下品な表現・脅し・実在の人物への攻撃は禁止/);
     assert.doesNotMatch(prompt, /悪口は軽いノリにとどめ/);
@@ -140,5 +140,19 @@ test("指示文：主眼は「論」ではなく「人」。詭弁・揚げ足�
     assert.match(prompt, /周りに優勢をアピールする/);
     assert.match(prompt, /「自分の勝ち」と言い張るのはよい/);
     assert.doesNotMatch(prompt, /勝ち負けの宣言はしない/);
+  }
+});
+
+test("指示文：「言い方強くない？」のような弱気な返しをやめ、禁止事項は守ったまま強い言葉で言い切る（1対1・乱戦とも）", () => {
+  for (const prompt of [SYSTEM_PROMPT, MELEE_SYSTEM_PROMPT]) {
+    assert.match(prompt, /弱気な返しはしない/);
+    assert.match(prompt, /「言い方強くない？」/);
+    assert.match(prompt, /語尾は言い切る/);
+    assert.match(prompt, /「話にならない」/);
+    assert.match(prompt, /差別・容姿や生まれへの悪口・下品な言葉・脅し・実在の人物への攻撃は、どんなに熱くなってもしない/);
+    // 弱気に見える例は、もう入っていない
+    assert.doesNotMatch(prompt, /なんでそんな言い方なの/);
+    assert.doesNotMatch(prompt, /なんで責められてるの/);
+    assert.doesNotMatch(prompt, /すねる：/);
   }
 });
