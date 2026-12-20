@@ -11,6 +11,8 @@
 //   ・人気のスレッドは、作ってあるレスを出し切りそうになったら、続きのレスを20件ずつ作って足していく
 //   ・JSON がおかしかったら1回だけやり直す。1日に AI を呼ぶ回数にも上限がある（MAX_AI_CALLS_PER_DAY）
 //   ・人が集まるスレッドほど、住人どうしのレスバ（言い争い）を入れてもらう確率が上がる（lib/threadRules.ts の pickQuarrel）
+// - 会場でレスバが終わったら（再生が終わって少したったら）、そのレスバの「実況スレ」を、ふつうのスレより先に立てる
+//   ・実際のつぶやきと発言を AI に渡し、住人に引用・判定・肩入れをさせる。雑談板の盛り上がるスレになる（lib/liveThreadRules.ts）
 // - スレッドごとに、今まで遊んだ人の分身（常連。lib/regularRules.ts）を何人か選んで、住人に加える
 //   ・遊んだ人が増えるほど、1つのスレッドに来る常連が増え、常連が多いスレッドほど盛り上がりやすい
 //   ・名前は「（Discord の名前）の分身」（ゲストは「理屈屋の分身」など）。ログインしている人には、自分の分身の ID を返す（「（あなた）」の印）
@@ -55,6 +57,7 @@ import {
   tryStartGenerating,
   tryStartReviving,
   tryUseAiCall,
+  readLiveBattleIds,
 } from "@/lib/boardStore";
 import {
   DEFAULT_THREAD_MODEL,
@@ -74,6 +77,9 @@ import {
   type ThreadResident,
 } from "@/lib/threadRules";
 import { pickRegulars, pickStarter, regularId } from "@/lib/regularRules";
+import { listBattlesSince } from "@/lib/battleStore";
+import { LIVE_KIND, LIVE_WINDOW, buildLiveOrder, liveThreadId, liveTitle, pickLiveBattle } from "@/lib/liveThreadRules";
+import type { PastBattle } from "@/lib/pastBattles";
 
 /** 決まった住人（どのスレッドにもいる）。このあとに、スレッドごとの常連が続く */
 const RESIDENTS: ThreadResident[] = MOCK_BOARD.residents.map(({ name, type }) => ({ name, type }));
@@ -99,10 +105,12 @@ export async function GET(req: Request) {
   try {
     const { threads, createdToday, stats } = await readBoard(now);
 
-    // 前のスレッドから時間がたっていて、ほかのだれも作っていなければ、裏で新しいスレッドを作る
+    // 会場でレスバが終わっていて、まだ実況スレが無ければ、ふつうのスレより先に実況スレを立てる（間隔は待たない）
+    // そうでなければ、前のスレッドから時間がたっていて、ほかのだれも作っていないときに、裏で新しいスレッドを作る
+    const live = await findLiveBattle(now);
     const newest = threads.length > 0 ? Math.max(...threads.map((t) => t.createdAt)) : null;
-    if (shouldCreateThread(newest, createdToday, now) && (await tryStartGenerating(now)) && (await tryUseAiCall(now))) {
-      runInBackground(createThread(threads.map((t) => t.title)));
+    if ((live || shouldCreateThread(newest, createdToday, now)) && (await tryStartGenerating(now)) && (await tryUseAiCall(now))) {
+      runInBackground(createThread(threads.map((t) => t.title), live));
     }
 
     // 伸びているスレッドで、作ってあるレスを出し切りそうなものがあれば、続きを作る（1回に1つまで。いちばん急ぐものから）
@@ -152,8 +160,22 @@ function runInBackground(task: Promise<void>): void {
   }
 }
 
-/** AI（またはダミー）に新しいスレッドを作ってもらい、保存する。失敗しても、しばらくしたらまた試す */
-async function createThread(existingTitles: string[]): Promise<void> {
+/** 実況スレにするレスバ（再生が終わって、まだ実況スレが無いもの）。読めなければ null（ふつうのスレを立てる） */
+async function findLiveBattle(now: number): Promise<PastBattle | null> {
+  try {
+    const since = now - LIVE_WINDOW;
+    return pickLiveBattle(await listBattlesSince(since), await readLiveBattleIds(since), now);
+  } catch (e) {
+    console.error("[api/thread] 実況スレにするレスバを読めませんでした:", e);
+    return null;
+  }
+}
+
+/**
+ * AI（またはダミー）に新しいスレッドを作ってもらい、保存する。失敗しても、しばらくしたらまた試す。
+ * live があれば、そのレスバの実況スレにする（雑談板の盛り上がるスレ。lib/liveThreadRules.ts）
+ */
+async function createThread(existingTitles: string[], live: PastBattle | null = null): Promise<void> {
   try {
     // 今まで遊んだ人の分身から、このスレッドに来る常連を選ぶ（読めなくても、決まった住人だけで立てる）
     const regulars = pickRegulars(await readRegularSources().catch(() => []));
@@ -163,7 +185,7 @@ async function createThread(existingTitles: string[]): Promise<void> {
     const starter = pickStarter(RESIDENTS.length, regulars.length);
     // 先に id を決めると、人気度（過疎〜祭り）・最終的なレスの数・板が決まる（常連が多いほど盛り上がりやすい）。
     // スレの型とお題のヒントはランダムに選ぶ（似たようなスレばかりにならないように）
-    const id = crypto.randomUUID();
+    const id = live ? liveThreadId(live.id, regulars.length) : crypto.randomUUID();
     const count = Math.min(targetPostCount(id, regulars.length), POSTS_PER_BATCH);
     const mood = popularityOf(id, regulars.length);
     const topic = pickTopic();
@@ -172,12 +194,16 @@ async function createThread(existingTitles: string[]): Promise<void> {
       mood,
       board: BOARDS[boardOf(id)],
       starter,
-      ...topic,
+      ...(live ? { kind: LIVE_KIND } : topic),
       // 人が集まるスレほど、住人どうしのレスバ（言い争い）が起きやすい
-      quarrel: pickQuarrel(mood, count, topic.kind),
+      quarrel: pickQuarrel(mood, count, live ? LIVE_KIND : topic.kind),
     };
     const generated =
-      process.env.USE_MOCK === "true" ? await mockThread(request, plan) : await generateWithRetry(() => callClaude(request, plan));
+      process.env.USE_MOCK === "true"
+        ? await mockThread(request, plan)
+        : await generateWithRetry(() => callClaude(request, plan, live ? buildLiveOrder(live) : ""));
+    // 実況スレは、タイトルを「【実況】」で始まる形にそろえる（ダミーのときも）
+    if (live) generated.title = liveTitle(process.env.USE_MOCK === "true" ? "" : generated.title, live);
     // AI が決めたスレ主が違っていても、決めたスレ主にそろえる（1件目もスレ主が書いたことにする）
     const posts = generated.posts.map((p, k) => (k === 0 ? { ...p, author: starter } : p));
     const thread: ThreadData = { id, ...generated, createdBy: starter, posts, regulars: regulars.map((r) => r.resident) };
@@ -281,8 +307,8 @@ async function askClaude(content: string, schema: Record<string, unknown>): Prom
   return JSON.parse(text);
 }
 
-async function callClaude(req: ThreadRequest, plan: ThreadPlan): Promise<GeneratedThread> {
-  const raw = await askClaude(buildThreadPrompt(req, plan), THREAD_SCHEMA);
+async function callClaude(req: ThreadRequest, plan: ThreadPlan, extra = ""): Promise<GeneratedThread> {
+  const raw = await askClaude(buildThreadPrompt(req, plan) + extra, THREAD_SCHEMA);
   // 過疎スレは1件だけでもよい。多すぎたら注文の数までにする
   return parseGeneratedThread(raw, req.residents.length, { minPosts: Math.min(plan.count, 3), maxPosts: plan.count, guests: true });
 }

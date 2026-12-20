@@ -34,6 +34,7 @@ import {
 import { personaForBattle } from "@/lib/persona";
 import type { RegularSource } from "@/lib/regularRules";
 import { getDb, type D1 } from "@/lib/roomStore";
+import { LIVE_PREFIX, battleIdOfLiveThread } from "@/lib/liveThreadRules";
 import type { Avatar } from "@/types";
 
 // 表がまだなければ作る。サーバーが起動してから最初の1回だけ実行する
@@ -248,6 +249,21 @@ export async function appendPosts(thread: SharedThread, more: ThreadPost[]): Pro
       .run();
   }
   await unlock(db, `more:${thread.id}`);
+}
+
+// ===== 実況スレ（会場で終わったレスバのスレ。lib/liveThreadRules.ts） =====
+
+/**
+ * since（ミリ秒）より後に立った実況スレの、元のレスバの id。
+ * 実況スレの id は「live-レスバのid-番号」なので、id を見れば分かる（もう実況スレがあるレスバに、二重に立てないため）
+ */
+export async function readLiveBattleIds(since: number): Promise<Set<string>> {
+  const db = await getBoardDb();
+  const { results } = await db
+    .prepare(`SELECT id FROM board_threads WHERE id LIKE ? AND created_at > ?`)
+    .bind(`${LIVE_PREFIX}%`, since)
+    .all<{ id: string }>();
+  return new Set(results.map((r) => battleIdOfLiveThread(r.id)).filter((id): id is string => id !== null));
 }
 
 // ===== 常連（今まで遊んだ人の分身） =====
