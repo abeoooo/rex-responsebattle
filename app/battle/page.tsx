@@ -9,12 +9,14 @@
 //   下のナビゲーションからは、見つける（トレンド入り）・通知・メッセージ（components/SnsPanels.tsx）、
 //   プロフィール（components/ProfilePanel.tsx）も開ける。投稿のアイコンや名前を押しても、その人のプロフィールが開く
 //   「掲示板」だけはページごと /thread へ移る。掲示板の「← タイムラインに戻る」で帰ってくると、出ていく前の画面・レスの進み具合に戻る
+//   タイムラインとトレンドには、掲示板でいま伸びているスレッドを「3ch速報」のまとめ投稿として流す（lib/boardMatome.ts）。押すと掲示板でそのスレッドが開く
 // 発言のいいね・リポスト・表示回数は、投稿した瞬間は0で、そこから不規則な間隔でまとめて増えていく（1 → 3 → 7 のように）。
 // 全部終わったら、右下の「結果を見る」で勝敗画面（/winner）へ進む。
 // PC の待機画面から始めたレスバ（部屋のレスバ）は、終わったあと投票で勝者を決める（components/VotePanel.tsx）。
 // 投票の欄は、スレッドのいちばん下（コミュニティーノートの下）に出すので、上の発言を読み返しながら投票できる。
 // 右下のボタンは「投票する」になり、押すとスレッドの投票の欄まで移動する。
 // 投票が締め切られたら（時間切れ・PC の「今すぐ結果発表」）、どの端末も自動で勝敗画面（/winner）へ進み、結果を同時に見る。
+// 締め切ったあとに勝敗画面の「レスバを見返す」で戻ってきたときは、自動では移らない（右下の「結果を見る」で勝敗画面へ）。
 // PC で見ているとき（右の列があるとき）は、観客がスマホで見に来られる QR コードを右の列に出す（/watch）。
 // レスバに出るのは2〜4人。3〜4人のときは乱戦で、発言ごとに「言い返した相手」（turn.target）への返信として出す。
 // 「自分」（ホームの左上のアイコン・通知・いいね欄）は、プレイヤー1 として見せる。
@@ -73,6 +75,8 @@ import { postCountLabel, tl, useLang, useSettings } from "@/lib/settings";
 import PostActions from "@/components/PostActions";
 import { PostMenuContext, PostMenuSheet, PostMenuButton, fillerCounts, quotesOfPost, repliesOfPost, simpleCounts, type PostMeta } from "@/components/PostMenu";
 import { agoLabel, isSameBattle, type PastBattle } from "@/lib/pastBattles";
+import { matomeText, pickMatome, type MatomeItem } from "@/lib/boardMatome";
+import { fetchBoard } from "@/lib/threadClient";
 import type { Battle, PlayerIndex, Turn } from "@/types";
 
 const WATCH_POLL_MS = 1000; // スマホが、PC がスレッドを開いたかを見に行く間隔
@@ -114,6 +118,9 @@ const OTHER_USERS: { name: string; handle: string; icon: string; iconUrl?: strin
 // 検索できるトレンドのワード（投稿のIDに番号で入れる）
 const SEARCH_WORDS = [...new Set([...FOR_YOU_TRENDS, ...TRENDING_TRENDS, ...NEWS_TRENDS, ...SPORTS_TRENDS].map((t) => t.name))];
 const SEARCH_POSTS_PER_WORD = 10; // 1つのワードの検索結果に出す投稿の数
+/** タイムラインに流す、掲示板（3ちゃんねる）のまとめ投稿の数と、そのアカウント */
+const MATOME_COUNT = 3;
+const MATOME_ACCOUNT = { name: "3ch速報", handle: "@3ch_sokuho", icon: "3" };
 const HACKZ_TIMES = ["1時間", "5時間", "12月17日", "12月14日", "12月10日", "12月6日", "12月1日", "11月25日", "11月18日"]; // ハックツの投稿の日時
 /** 文字列から毎回同じ数を作る（フォロワー数などをそれっぽくバラけさせる） */
 const hashOf = (text: string) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 100000, 7);
@@ -273,6 +280,13 @@ export default function BattlePage() {
       .then((list) => setPastFetched({ at: Date.now(), list: Array.isArray(list) ? list : [] }))
       .catch(() => setPastFetched({ at: Date.now(), list: [] }));
   }, []);
+  // 掲示板（3ちゃんねる）でいま伸びているスレッド。「3ch速報」のまとめ投稿としてタイムラインとトレンドに流す。取れなくても画面は普通に出す
+  const [matome, setMatome] = useState<{ at: number; items: MatomeItem[] }>({ at: 0, items: [] });
+  useEffect(() => {
+    fetchBoard()
+      .then((data) => setMatome({ at: data.now, items: pickMatome(data.threads, data.now, MATOME_COUNT) }))
+      .catch((e) => console.warn("[battle] 掲示板を読み込めませんでした:", e));
+  }, []);
   const [shown, setShown] = useState(0); // 表示済みの発言数
   const [view, setView] = useState<View>({ name: "home" }); // いま表示している画面
   const viewRef = useRef(view); // レスバが届いたときに、いまどの画面を見ているかを知るため（届く処理は前の画面の値を持っている）
@@ -414,9 +428,13 @@ export default function BattlePage() {
     return () => clearTimeout(timer);
   }, [allShown]);
   const voting = votingOpen && noteShown; // 投票の欄を出している
-  // 締め切られたら、みんなで同時に結果を見るため、自動で勝敗画面へ
+  // 投票中に締め切られたら、みんなで同時に結果を見るため、自動で勝敗画面へ（「投票中 → 締め切り」に変わった瞬間だけ）。
+  // 締め切ったあとに勝敗画面の「レスバを見返す」から来たときや、隠しておいた画面に戻ってきたときは、移らない（見返せるように）
+  const prevVotePhase = useRef(vote.phase);
   useEffect(() => {
-    if (vote.phase === "closed") router.push("/winner");
+    const prev = prevVotePhase.current;
+    prevVotePhase.current = vote.phase;
+    if (prev === "open" && vote.phase === "closed") router.push("/winner");
   }, [vote.phase, router]);
   // 投票の欄が出たとき、欄が見えるまでスクロールする。
   //   PC … 会場の画面なので、残り時間と票の数が見えるように、いつも動かす
@@ -462,11 +480,23 @@ export default function BattlePage() {
     if (raw) sessionStorage.removeItem(RETURN_KEY);
     if (mountedOnce.current) return; // 隠しておいた画面に戻ってきただけ。状態は残っているので、何もしない
     mountedOnce.current = true;
-    if (!raw) return;
+    if (!raw) {
+      // 勝敗画面の「レスバを見返す」から来たとき（URL に ?review=1）は、最初からスレッドを開き、全部の発言を出しておく
+      if (battle && new URLSearchParams(window.location.search).get("review") === "1") {
+        const past = Date.now() - 10 * 60_000; // 十分前に出たことにする（いいね等も伸びきった数で出る）
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- 見返すときの状態や、保存した状態の復元は、マウントしてバトルが読めたあとにしか作れない
+        setView({ name: "thread" });
+        setThreadAt(past);
+        announced.current = true; // 部屋にスレッドを開いた時刻を送り直さない
+        setShown(battle.turns.length);
+        setAppearedAt(battle.turns.map(() => past));
+        setNow(Date.now());
+      }
+      return;
+    }
     try {
       const s = JSON.parse(raw) as ReturnSnapshot;
       if (s.key !== battleKey) return;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- 保存した状態の復元は、マウントしてバトルが読めたあとにしかできない
       setView(s.view);
       setHomeTab(s.homeTab);
       setStartedAt(s.startedAt);
@@ -485,7 +515,7 @@ export default function BattlePage() {
     } catch {
       // 読めなければ、いつもどおり最初から見せる
     }
-  }, [battleKey]);
+  }, [battleKey, battle]);
   /** 掲示板へ移る前に、いまの状態を置いておく（戻ったら上の処理で元に戻す） */
   const saveForReturn = () => {
     if (!battleKey) return;
@@ -506,6 +536,12 @@ export default function BattlePage() {
       scrollY: window.scrollY,
     };
     sessionStorage.setItem(RETURN_KEY, JSON.stringify(s));
+  };
+  /** 掲示板（/thread）へ移る。threadId を渡すと、そのスレッドを開いた状態にする */
+  const openBoard = (threadId?: string) => {
+    saveForReturn();
+    // from=timeline … 掲示板の上に「← タイムラインに戻る」を出す。t … 最初に開くスレッド
+    router.push(`/thread?from=timeline${threadId ? `&t=${encodeURIComponent(threadId)}` : ""}`);
   };
 
   /** 「結果を見る」「投票する」ボタン。投票中ならスレッドの投票の欄へ、そうでなければ勝敗画面へ */
@@ -693,6 +729,35 @@ export default function BattlePage() {
       }
     />
   );
+  // 掲示板（3ちゃんねる）のまとめ投稿。本文はスレのタイトルと抜き出したレス、下に掲示板へのリンクカード。押すとそのスレッドを開く
+  const matomePost = (k: number) => {
+    const m = matome.items[k];
+    if (!m) return null;
+    return (
+      <FillerPost
+        key={`matome-${k}`}
+        post={{ ...MATOME_ACCOUNT, text: matomeText(m), likes: 30 + m.count * 9 + (hashOf(m.id) % 200) }}
+        time={agoLabel(m.createdAt, matome.at)}
+        postId={`matome-${k}`}
+        iconColor="bg-gradient-to-br from-orange-400 to-red-500 font-black text-white"
+        onOpen={() => openBoard(m.id)}
+        extra={
+          <div className="mt-2 overflow-hidden rounded-2xl border border-[#2f3336]">
+            <div className="flex items-center gap-3 bg-[#efefef] px-3 py-2.5 text-black">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-orange-400 to-red-500 text-xs font-black text-white">3ch</span>
+              <span className="min-w-0">
+                <span className="block truncate text-[14px] font-bold text-green-900">{m.title}</span>
+                <span className="block text-[12px] text-zinc-600">
+                  3ちゃんねる・{m.board}板 · {m.count}レス
+                </span>
+              </span>
+            </div>
+            <p className="px-3 py-2 text-[13px] text-[#71767b]">続きを掲示板で読む</p>
+          </div>
+        }
+      />
+    );
+  };
   // ハックツ中の人チャンネルの投稿（動画のカードつき）
   const hackzPost = (k: number) =>
     HACKZ_POSTS[k] ? (
@@ -845,6 +910,7 @@ export default function BattlePage() {
     const n = Number(a);
     if (kind === "filler") return fillerPost(n);
     if (kind === "hackz") return hackzPost(n);
+    if (kind === "matome") return matomePost(n);
     if (kind === "srch") return searchPost(n, Number(b));
     if (kind === "past") return pastPost(n, Number(b));
     if (n >= turns.length) return null; // まだ出ていない発言
@@ -898,6 +964,7 @@ export default function BattlePage() {
         {adPost(0)}
         {last >= 0 && judgePost(last)}
         {pastBattlePost(0)}
+        {matomePost(0)}
         {fillerPost(1)}
         {hackzPost(1)}
         {pastBattlePost(1)}
@@ -909,6 +976,7 @@ export default function BattlePage() {
         {fillerPost(4)}
         {pastBattlePost(3)}
         {fillerPost(5)}
+        {matomePost(1)}
         {adPost(2)}
         {pastBattlePost(4)}
         {fillerPost(6)}
@@ -921,6 +989,7 @@ export default function BattlePage() {
         {fillerPost(10)}
         {pastBattlePost(7)}
         {fillerPost(11)}
+        {matomePost(2)}
         {adPost(4)}
         {pastBattlePost(8)}
         {fillerPost(12)}
@@ -1269,14 +1338,21 @@ export default function BattlePage() {
   const unread = view.name === "notifications" ? 0 : notifCount - seenNotifs; // まだ見ていない通知の数
   const openNav = (n: (typeof NAV)[number]["view"]) => {
     if (n === "board") {
-      saveForReturn();
-      router.push("/thread?from=timeline"); // from=timeline … 掲示板の上に「← タイムラインに戻る」を出す
+      openBoard();
       return;
     }
     go(n === "profile" ? { name: "profile", who: 0 } : { name: n });
   };
   // パソコンの右の列に出すトレンド（1位は #レスバ）とおすすめユーザー
-  const sideTrends = [{ category: tl(lang, "いま話題・トレンド"), name: "#レスバ", posts: postCountLabel(lang, turns.length * 1234 + 8000) }, ...FOR_YOU_TRENDS].slice(0, 3);
+  // 2位には、掲示板でいちばん伸びているスレッドを入れる（押すと掲示板でそのスレッドを開く）
+  const topMatome = matome.items[0];
+  const boardTrend = topMatome ? [{ category: `3ちゃんねる・${topMatome.board}板`, name: topMatome.title, posts: `${topMatome.count}レス` }] : [];
+  const sideTrends = [
+    { category: tl(lang, "いま話題・トレンド"), name: "#レスバ", posts: postCountLabel(lang, turns.length * 1234 + 8000) },
+    ...boardTrend,
+    ...FOR_YOU_TRENDS,
+  ].slice(0, 3);
+  const onSideTrend = (t: Trend) => (topMatome && t.name === topMatome.title ? openBoard(topMatome.id) : openSearch(t));
   // おすすめユーザー：自分（プレイヤー1）以外のレスバの相手 → 審判 → ハックツ
   const sideUsers = [
     ...avatars.slice(1).map((a, i) => {
@@ -1474,7 +1550,7 @@ export default function BattlePage() {
         <RightSidebar
           className="hidden lg:flex"
           trends={sideTrends}
-          onTrend={openSearch}
+          onTrend={onSideTrend}
           onMoreTrends={() => go({ name: "explore" })}
           users={sideUsers}
           onMoreUsers={() => go({ name: "explore" })}

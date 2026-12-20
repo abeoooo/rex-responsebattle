@@ -21,9 +21,12 @@
 //   並べ直すのは「新着あり」の帯を押したとき・並べ方や板や検索を変えたとき・スレッドから戻ったときだけ。
 //   一覧から外れたスレッドは「過去ログ・全スレ一覧」で、50個ずつページをめくって読める（2.5ちゃんねるの過去ログ倉庫と同じ考え方）。
 //   だから、同じ時刻に開いた人には、同じレスが同じ数だけ見える。
+// ※ 結果画面（/winner）の「実況スレを見る」から来たとき（URL に ?live=レスバのid）は、そのレスバの実況スレが立ったら自動で開く。
+//   立つまでは「実況スレを立てています…」と出す（実況スレは、サーバーが掲示板を読まれたときに立てる。lib/liveThreadRules.ts）。
 // ※ ここへは、レスバ画面（/battle）の下のナビゲーション「掲示板」と、待機画面（/host）の「掲示板を見る」から来る。
 //   レスバ画面から来たとき（URL に ?from=timeline）か、このタブにレスバの分身が残っているとき（URL を開き直した・別の道から来た）は、
 //   いちばん上に「← タイムラインに戻る」の帯を出す（押すとレスバ画面に戻る）。帯はスクロールしても上に残る。
+//   レスバ画面の「3ch速報」のまとめ投稿から来たとき（URL に ?t=スレッドの id）は、最初からそのスレッドを開く。
 // ※ 本物の掲示板っぽくするため、広告（data/ads.ts）を出す。YouTube の動画と、会社のサイトへのリンクを交互に出す。
 //   一覧の上に1つ、スレッドのタイトルの下に1つ、レス AD_EVERY 件ごとに1つ、画面の下に固定で1つ（× で閉じられる）。
 //   PC のように画面が広いとき（lg 以上）は、横いっぱいを使う3列にする（左：会社の広告欄、真ん中：掲示板、右：動画の広告欄）。
@@ -58,6 +61,7 @@ import {
 } from "@/lib/boardRules";
 import { fetchArchive, fetchBoard } from "@/lib/threadClient";
 import { authorOf } from "@/lib/threadRules";
+import { LIVE_PREFIX } from "@/lib/liveThreadRules";
 
 /** サーバーへ掲示板を読みに行く間隔（ミリ秒） */
 const POLL_INTERVAL = 5000;
@@ -113,11 +117,14 @@ function toLive(threads: SharedThread[], now: number, openedAt: number, seen: Se
 const noSubscribe = () => () => {};
 /** レスバ画面（SNS風のタイムライン）から来たか（URL に ?from=timeline が付いているか） */
 const cameFromTimeline = () => new URLSearchParams(window.location.search).get("from") === "timeline";
+/** 結果画面の「実況スレを見る」から来たとき（URL に ?live=レスバのid）、そのレスバの id */
+const liveParam = () => new URLSearchParams(window.location.search).get("live");
 
 export default function ThreadPage() {
   const board = MOCK_BOARD;
   const router = useRouter();
   const fromTimeline = useSyncExternalStore(noSubscribe, cameFromTimeline, () => false); // サーバーで作るときは出さない
+  const liveFor = useSyncExternalStore(noSubscribe, liveParam, () => null); // 自動で開きたい実況スレの、元のレスバの id
   // レスバの分身がこのタブに残っていれば、?from=timeline が無くてもレスバ画面へ戻れるようにする
   const { avatars } = useGame();
   const canGoTimeline = fromTimeline || !!avatars;
@@ -144,7 +151,10 @@ export default function ThreadPage() {
   const [archiveFailed, setArchiveFailed] = useState(false); // 過去ログの読み込みに失敗したか
   const [query, setQuery] = useState(""); // 検索の言葉
   const [bannerClosed, setBannerClosed] = useState(false); // 下の広告を × で閉じたか
+  const [liveOpened, setLiveOpened] = useState<string | null>(null); // 自動で開いた実況スレの、元のレスバの id（1回だけ開く）
   const bottomRef = useRef<HTMLDivElement>(null);
+  const liveDone = useRef<string | null>(null); // 自動で開いた実況スレの、元のレスバの id（読み込みのたびに開き直さないため）
+  const startOpened = useRef(false); // URL の ?t= のスレッドを、最初の読み込みで開いたか（2回目からは開かない）
 
   // 数秒ごとに、サーバーへ掲示板を読みに行く（新しいスレッドは、サーバーが立てて保存している）
   useEffect(() => {
@@ -155,11 +165,31 @@ export default function ThreadPage() {
         if (stopped) return;
         const diff = data.now - Date.now();
         setShared(data.threads);
+        // 結果画面から来たとき（?live=レスバのid）：そのレスバの実況スレが立っていたら、1回だけ自動で開く。
+        // 実況スレの id は「live-レスバのid-番号」（lib/liveThreadRules.ts）
+        const want = liveParam();
+        const live = want && liveDone.current !== want ? data.threads.find((t) => t.id.startsWith(`${LIVE_PREFIX}${want}-`)) : undefined;
+        if (want && live) {
+          liveDone.current = want;
+          setLiveOpened(want);
+          setSeen((s) => new Set(s).add(live.id));
+          setOpenId(live.id);
+          window.scrollTo(0, 0);
+        }
         setStats(data.stats ?? null);
         setMine(data.mine ?? null);
         setOffset(diff);
         setNow(data.now);
         setOpenedAt((t) => t ?? data.now);
+        // 最初の読み込みのときだけ、URL の ?t= で指定されたスレッドを開く（まとめ投稿から来たとき）
+        if (!startOpened.current) {
+          startOpened.current = true;
+          const first = new URLSearchParams(window.location.search).get("t");
+          if (first && data.threads.some((t) => t.id === first)) {
+            setSeen((s) => new Set(s).add(first));
+            setOpenId(first);
+          }
+        }
         setFailed(false);
       } catch (e) {
         console.warn("[thread] 掲示板を読み込めませんでした:", e); // 次の回にまた試す
@@ -236,6 +266,9 @@ export default function ThreadPage() {
     setOpenId(id);
     window.scrollTo(0, 0);
   };
+  // 結果画面から来て、そのレスバの実況スレがまだ開けていないか（立つまでは一覧の上に「立てています」と出す）
+  const waitingLive = !!liveFor && liveOpened !== liveFor;
+
   const backToList = () => {
     setOpenId(null);
     window.scrollTo(0, 0);
@@ -314,6 +347,12 @@ export default function ThreadPage() {
         </SideRail>
 
         <div className="flex min-w-0 flex-col gap-6">
+          {/* 結果画面から来て、実況スレがまだ立っていないとき */}
+          {waitingLive && !openThread && (
+            <p className="animate-pulse border border-zinc-300 bg-[#fffaf0] px-3 py-2 text-sm font-bold text-red-700">
+              さっきのレスバの実況スレを立てています… 立ったら自動で開きます
+            </p>
+          )}
           {openThread ? (
             <ThreadView
               thread={openThread}
