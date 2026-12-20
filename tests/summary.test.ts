@@ -68,3 +68,11 @@ for (const count of [2, 3, 4]) {
     assert.ok(summary.length <= SUMMARY_MAX, `ダミーの要約が ${summary.length} 字あります`);
   });
 }
+
+test("発言データの要約：ダメージが数でない（壊れたデータ）ときも、落ちずに200〜300字で返す", () => {
+  const battle = dummyBattle(2);
+  battle.turns = battle.turns.map((t) => ({ ...t, damage: Number.NaN }));
+  const text = dataSummary(battle);
+  assert.ok(text.length >= SUMMARY_MIN && text.length <= SUMMARY_MAX);
+  assert.match(text, /同じくらいの勢い/);
+});
