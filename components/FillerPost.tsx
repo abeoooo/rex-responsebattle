@@ -5,10 +5,11 @@
 // onProfile を渡すとアイコン・名前からプロフィールを開け、postId を渡すといいね・リポストを自分で押せる。
 // 投稿のデータに iconUrl があればアイコンを画像に、video があれば動画のカードを出す。
 // iconImage に Discord のアイコンの URL を渡すと、それをアイコンに出す（ほかの人の今までのレスバ用）。
+// extra を渡すと、本文の下にカードなどを出す（掲示板のまとめ投稿のリンクカード用）。
 
 "use client";
 
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 import PostActions from "@/components/PostActions";
 import UserIcon from "@/components/UserIcon";
@@ -52,6 +53,7 @@ export function FillerPost({
   iconColor,
   iconImage,
   onOpen,
+  extra,
 }: {
   post: FillerPostData;
   time: string;
@@ -60,6 +62,7 @@ export function FillerPost({
   iconColor?: string; // アイコンの背景色など（レスバの2人の赤・青に使う。省略すると灰色）
   iconImage?: string; // Discord のアイコンの URL
   onOpen?: () => void; // 押したとき（投稿の詳細を開く）
+  extra?: ReactNode; // 本文の下に出すもの（リンクカードなど）
 }) {
   return (
     <article onClick={onOpen} className={`flex gap-3 border-b border-[#2f3336] px-4 py-3 ${onOpen ? "cursor-pointer active:bg-[#080808]" : ""}`}>
@@ -76,6 +79,7 @@ export function FillerPost({
         </p>
         <p className="mt-0.5 whitespace-pre-wrap text-[15px] leading-snug text-[#e7e9ea]">{post.text}</p>
         {post.video && <VideoCard {...post.video} />}
+        {extra}
         <PostActions {...fillerCounts(post.likes, postId ?? "")} postId={postId} />
       </div>
     </article>
